@@ -3,17 +3,9 @@ import type { BatchItem } from "drizzle-orm/batch";
 import type { NormalizedTag } from "../domain/tag";
 import { newId } from "../lib/id";
 import type { Bindings } from "../types";
+import { rowChunks, selectByIds } from "./bound-params";
 import { db } from "./client";
 import { quiz, quizTags, tag } from "./schema";
-
-// D1 binds at most 100 parameters per statement; id lists are chunked below that.
-const IN_CHUNK = 90;
-
-function chunks<T>(xs: T[], size: number): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < xs.length; i += size) out.push(xs.slice(i, i + size));
-  return out;
-}
 
 // Replace a quiz's tags with `tags` (find-or-create each by key, then swap the
 // quiz_tags rows). Atomic via D1 batch. Pass [] to clear all tags. Callers
@@ -24,9 +16,10 @@ export async function setQuizTags(
   tags: NormalizedTag[],
 ): Promise<void> {
   const d = db(env);
-  const keys = tags.map((t) => t.key);
-  const existing = keys.length ? await d.select().from(tag).where(inArray(tag.nameKey, keys)) : [];
-  const idByKey = new Map(existing.map((row) => [row.nameKey, row.id]));
+  const idByKey = await tagIdsByKeys(
+    env,
+    tags.map((t) => t.key),
+  );
 
   const now = Date.now();
   const newTagRows: Array<typeof tag.$inferInsert> = [];
@@ -39,11 +32,14 @@ export async function setQuizTags(
   const quizTagRows = tags.map((t) => ({ quizId, tagId: idByKey.get(t.key) as string }));
 
   // delete is always present so the batch is non-empty; insert tags before the
-  // join rows that reference them.
+  // join rows that reference them. The INSERTs are split per D1's bound-parameter cap
+  // (a tag row binds 4, so one statement stops fitting at 26 new tags).
+  const insertTags = (rows: typeof newTagRows) => d.insert(tag).values(rows);
+  const insertQuizTags = (rows: typeof quizTagRows) => d.insert(quizTags).values(rows);
   const stmts: BatchItem<"sqlite">[] = [];
-  if (newTagRows.length) stmts.push(d.insert(tag).values(newTagRows));
+  for (const rows of rowChunks(newTagRows, insertTags)) stmts.push(insertTags(rows));
   stmts.push(d.delete(quizTags).where(eq(quizTags.quizId, quizId)));
-  if (quizTagRows.length) stmts.push(d.insert(quizTags).values(quizTagRows));
+  for (const rows of rowChunks(quizTagRows, insertQuizTags)) stmts.push(insertQuizTags(rows));
   await d.batch(stmts as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]]);
 }
 
@@ -53,13 +49,16 @@ export async function tagsForQuizzes(
   quizIds: string[],
 ): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>();
-  if (!quizIds.length) return out;
-  const rows = await db(env)
-    .select({ quizId: quizTags.quizId, name: tag.name })
-    .from(quizTags)
-    .innerJoin(tag, eq(quizTags.tagId, tag.id))
-    .where(inArray(quizTags.quizId, quizIds))
-    .orderBy(tag.name);
+  const d = db(env);
+  // Split by quiz id, so one quiz's tags always arrive together, in name order.
+  const rows = await selectByIds(quizIds, (part) =>
+    d
+      .select({ quizId: quizTags.quizId, name: tag.name })
+      .from(quizTags)
+      .innerJoin(tag, eq(quizTags.tagId, tag.id))
+      .where(inArray(quizTags.quizId, part))
+      .orderBy(tag.name),
+  );
   for (const r of rows) {
     const arr = out.get(r.quizId) ?? [];
     arr.push(r.name);
@@ -76,11 +75,10 @@ export async function listQuizTags(env: Bindings, quizId: string): Promise<strin
 // Resolve normalized tag keys to ids. Keys nobody has authored are simply absent.
 export async function tagIdsByKeys(env: Bindings, keys: string[]): Promise<Map<string, string>> {
   const m = new Map<string, string>();
-  if (!keys.length) return m;
-  const rows = await db(env)
-    .select({ id: tag.id, nameKey: tag.nameKey })
-    .from(tag)
-    .where(inArray(tag.nameKey, keys));
+  const d = db(env);
+  const rows = await selectByIds(keys, (part) =>
+    d.select({ id: tag.id, nameKey: tag.nameKey }).from(tag).where(inArray(tag.nameKey, part)),
+  );
   for (const r of rows) m.set(r.nameKey, r.id);
   return m;
 }
@@ -121,15 +119,12 @@ export async function publishedTagGraphRows(
 }
 
 // Tag id → display name map, for buckets/counts keyed by id (dashboard, Related Tags).
-// Chunked: a popularity list or a heavy user's tag buckets can exceed D1's 100-param cap.
 export async function tagNameMap(env: Bindings, ids: string[]): Promise<Map<string, string>> {
   const m = new Map<string, string>();
-  for (const part of chunks([...new Set(ids)], IN_CHUNK)) {
-    const rows = await db(env)
-      .select({ id: tag.id, name: tag.name })
-      .from(tag)
-      .where(inArray(tag.id, part));
-    for (const r of rows) m.set(r.id, r.name);
-  }
+  const d = db(env);
+  const rows = await selectByIds(ids, (part) =>
+    d.select({ id: tag.id, name: tag.name }).from(tag).where(inArray(tag.id, part)),
+  );
+  for (const r of rows) m.set(r.id, r.name);
   return m;
 }

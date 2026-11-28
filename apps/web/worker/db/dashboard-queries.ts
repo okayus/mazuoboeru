@@ -1,5 +1,6 @@
 import { eq, inArray } from "drizzle-orm";
 import type { Bindings } from "../types";
+import { selectByIds } from "./bound-params";
 import { db } from "./client";
 import { answer, question, quiz, quizTags } from "./schema";
 
@@ -37,11 +38,10 @@ export async function quizTitlesByIds(
   quizIds: string[],
 ): Promise<Map<string, string>> {
   const out = new Map<string, string>();
-  if (!quizIds.length) return out;
-  const rows = await db(env)
-    .select({ id: quiz.id, title: quiz.title })
-    .from(quiz)
-    .where(inArray(quiz.id, quizIds));
+  const d = db(env);
+  const rows = await selectByIds(quizIds, (part) =>
+    d.select({ id: quiz.id, title: quiz.title }).from(quiz).where(inArray(quiz.id, part)),
+  );
   for (const r of rows) out.set(r.id, r.title);
   return out;
 }
@@ -52,11 +52,13 @@ export async function authoredTagIdsByQuiz(
   quizIds: string[],
 ): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>();
-  if (!quizIds.length) return out;
-  const rows = await db(env)
-    .select({ quizId: quizTags.quizId, tagId: quizTags.tagId })
-    .from(quizTags)
-    .where(inArray(quizTags.quizId, quizIds));
+  const d = db(env);
+  const rows = await selectByIds(quizIds, (part) =>
+    d
+      .select({ quizId: quizTags.quizId, tagId: quizTags.tagId })
+      .from(quizTags)
+      .where(inArray(quizTags.quizId, part)),
+  );
   for (const r of rows) {
     const arr = out.get(r.quizId) ?? [];
     arr.push(r.tagId);

@@ -4,7 +4,8 @@ import type { EditPlan } from "../domain/quiz-edit";
 import { parseAcceptedAnswers, serializeAcceptedAnswers } from "../domain/short-answer";
 import { newId } from "../lib/id";
 import type { Bindings } from "../types";
-import { db } from "./client";
+import { idChunks, rowChunks, selectByIds } from "./bound-params";
+import { type DB, db } from "./client";
 import { choice, question, quiz, type Quiz } from "./schema";
 
 export type QuizQuestionType = "mcq_single" | "mcq_multi" | "short";
@@ -59,10 +60,12 @@ export async function loadQuizWithContent(
     .from(question)
     .where(and(eq(question.quizId, quizId), eq(question.status, "active")))
     .orderBy(question.position);
-  const qIds = questionRows.map((r) => r.id);
-  const choiceRows = qIds.length
-    ? await d.select().from(choice).where(inArray(choice.questionId, qIds)).orderBy(choice.position)
-    : [];
+  // Split by question id, so one question's choices always arrive together, in position order.
+  const choiceRows = await selectByIds(
+    questionRows.map((r) => r.id),
+    (part) =>
+      d.select().from(choice).where(inArray(choice.questionId, part)).orderBy(choice.position),
+  );
 
   const byQuestion = new Map<string, LoadedChoice[]>();
   for (const ch of choiceRows) {
@@ -83,31 +86,25 @@ export async function loadQuizWithContent(
   return { quiz: q, questions };
 }
 
-// D1 caps bound parameters at 100 PER STATEMENT (not per batch):
-// https://developers.cloudflare.com/d1/platform/limits/. A multi-row INSERT of N
-// rows binds N * (columns per row) params, so a quiz with enough questions/choices
-// overflowed the cap as a single INSERT and D1 rejected the query (the route caught
-// nothing and returned a bare 500). We split the rows into chunks that each stay
-// within the cap; all chunks still go into one d.batch() (callers below), which
-// remains atomic — D1 applies the limit per statement, not per batch.
-const D1_MAX_BOUND_PARAMS = 100;
-// Params bound per row = number of columns in each values() shape below — drizzle also
-// binds schema-defaulted columns (status) it fills in client-side. Keep these in sync
-// if a column is added to the question / choice insert.
-const QUESTION_PARAMS_PER_ROW = 8; // id, quizId, type, prompt, explanation, answer, status, position
-const CHOICE_PARAMS_PER_ROW = 5; // id, questionId, text, isCorrect, position
-const QUESTION_ROWS_PER_STMT = Math.floor(D1_MAX_BOUND_PARAMS / QUESTION_PARAMS_PER_ROW); // 12
-const CHOICE_ROWS_PER_STMT = Math.floor(D1_MAX_BOUND_PARAMS / CHOICE_PARAMS_PER_ROW); // 20
-
-// Split rows into fixed-size, order-preserving chunks. chunk([], n) === [].
-export function chunk<T>(rows: T[], size: number): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < rows.length; i += size) out.push(rows.slice(i, i + size));
-  return out;
+// The INSERT statements for question + choice rows, split so that each stays within
+// D1's bound-parameter cap (bound-params.ts): a question row binds 8 parameters, the
+// defaulted status included, and a choice row 5. The callers put all of them into one
+// d.batch(), which stays atomic — the cap is per statement, not per batch.
+function contentInserts(
+  d: DB,
+  questionRows: Array<typeof question.$inferInsert>,
+  choiceRows: Array<typeof choice.$inferInsert>,
+): BatchItem<"sqlite">[] {
+  const insertQuestions = (rows: typeof questionRows) => d.insert(question).values(rows);
+  const insertChoices = (rows: typeof choiceRows) => d.insert(choice).values(rows);
+  return [
+    ...rowChunks(questionRows, insertQuestions).map(insertQuestions),
+    ...rowChunks(choiceRows, insertChoices).map(insertChoices),
+  ];
 }
 
-// Build the INSERT statements for a quiz's questions + choices, chunked so each
-// statement stays within D1's per-statement bound-param cap. Exported for unit tests.
+// Build the INSERT statements for a quiz's questions + choices (contentInserts).
+// Exported for unit tests.
 export function contentStatements(
   d: ReturnType<typeof db>,
   quizId: string,
@@ -137,14 +134,7 @@ export function contentStatements(
       });
     });
   });
-  const stmts: BatchItem<"sqlite">[] = [];
-  for (const rows of chunk(questionRows, QUESTION_ROWS_PER_STMT)) {
-    stmts.push(d.insert(question).values(rows));
-  }
-  for (const rows of chunk(choiceRows, CHOICE_ROWS_PER_STMT)) {
-    stmts.push(d.insert(choice).values(rows));
-  }
-  return stmts;
+  return contentInserts(d, questionRows, choiceRows);
 }
 
 // Create a draft quiz with its content, atomically (D1 batch).
@@ -195,17 +185,13 @@ export async function replaceDraftContent(
   // choice is NO ACTION on question (migration 0008), so delete choices explicitly before
   // their questions (same batch = atomic). No review_list rows can reference these: a draft's
   // questions aren't published, so nothing is in anyone's Review List yet.
-  if (existingIds.length) {
-    stmts.push(d.delete(choice).where(inArray(choice.questionId, existingIds)));
-    stmts.push(d.delete(question).where(inArray(question.id, existingIds)));
-  }
+  const dropChoices = (ids: string[]) => d.delete(choice).where(inArray(choice.questionId, ids));
+  const dropQuestions = (ids: string[]) => d.delete(question).where(inArray(question.id, ids));
+  for (const ids of idChunks(existingIds, dropChoices)) stmts.push(dropChoices(ids));
+  for (const ids of idChunks(existingIds, dropQuestions)) stmts.push(dropQuestions(ids));
   for (const s of contentStatements(d, quizId, input)) stmts.push(s);
   await d.batch(stmts);
 }
-
-// UPDATE/DELETE statements that filter by an id list bind 1 param per id (plus the
-// SET values), so cap the ids per statement below the 100-param limit with headroom.
-const IDS_PER_STMT = 99;
 
 // Build the batch statements for a published-quiz edit plan (ADR-0014). Updates are
 // id-preserving (answer/review_list keep referencing the same question row); a
@@ -219,9 +205,10 @@ export function publishedEditStatements(
 ): BatchItem<"sqlite">[] {
   const stmts: BatchItem<"sqlite">[] = [];
 
-  for (const ids of chunk(plan.retireIds, IDS_PER_STMT)) {
-    stmts.push(d.update(question).set({ status: "retired" }).where(inArray(question.id, ids)));
-  }
+  // The id-list statements (retire / choice DELETE) are split per the cap (idChunks).
+  const retire = (ids: string[]) =>
+    d.update(question).set({ status: "retired" }).where(inArray(question.id, ids));
+  for (const ids of idChunks(plan.retireIds, retire)) stmts.push(retire(ids));
 
   for (const u of plan.updates) {
     stmts.push(
@@ -236,11 +223,12 @@ export function publishedEditStatements(
         .where(eq(question.id, u.id)),
     );
   }
-  for (const ids of chunk(
+  const dropChoices = (ids: string[]) => d.delete(choice).where(inArray(choice.questionId, ids));
+  for (const ids of idChunks(
     plan.updates.map((u) => u.id),
-    IDS_PER_STMT,
+    dropChoices,
   )) {
-    stmts.push(d.delete(choice).where(inArray(choice.questionId, ids)));
+    stmts.push(dropChoices(ids));
   }
 
   const questionRows: Array<typeof question.$inferInsert> = [];
@@ -277,13 +265,7 @@ export function publishedEditStatements(
       });
     });
   }
-  for (const rows of chunk(questionRows, QUESTION_ROWS_PER_STMT)) {
-    stmts.push(d.insert(question).values(rows));
-  }
-  for (const rows of chunk(choiceRows, CHOICE_ROWS_PER_STMT)) {
-    stmts.push(d.insert(choice).values(rows));
-  }
-  return stmts;
+  return [...stmts, ...contentInserts(d, questionRows, choiceRows)];
 }
 
 // Apply a published-quiz edit atomically: meta (title/description) + the diff plan

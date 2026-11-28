@@ -2,12 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Bindings } from "../types";
 import { db } from "./client";
 import type { EditPlan } from "../domain/quiz-edit";
-import {
-  chunk,
-  contentStatements,
-  publishedEditStatements,
-  type QuizContentInput,
-} from "./quiz-queries";
+import { contentStatements, publishedEditStatements, type QuizContentInput } from "./quiz-queries";
 
 // contentStatements only *builds* statements (drizzle .toSQL()) — it never executes —
 // so a fake D1 binding is enough; no Cloudflare runtime needed (vitest node env).
@@ -35,15 +30,6 @@ function makeInput(nQuestions: number, choicesPer: number): QuizContentInput {
     })),
   };
 }
-
-describe("chunk", () => {
-  it("splits into fixed-size groups, preserving order and elements", () => {
-    expect(chunk([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]]);
-  });
-  it("returns [] for an empty array", () => {
-    expect(chunk([], 3)).toEqual([]);
-  });
-});
 
 // Regression for the create/PATCH 500: contentStatements used to emit one INSERT for
 // ALL choices, which D1 rejects past 100 bound params (5/row => >20 choices). Each
@@ -127,8 +113,10 @@ describe("publishedEditStatements — D1 100-bound-param chunking", () => {
     };
     const stmts = publishedEditStatements(d, "quiz-1", plan);
     for (const s of stmts) expect(paramsOf(s)).toBeLessThanOrEqual(100);
-    // 150 retires can't fit one statement; 100 updates x 20 choices can't fit one DELETE.
-    expect(stmts.length).toBeGreaterThan(100 + 2 + 2);
+    // 100 per-question UPDATEs, then the split statements: 150 retires can't fit one
+    // UPDATE (2), the 100 updated ids fill one choice DELETE exactly (1), and the
+    // re-inserts need 5 question INSERTs (50 rows x 8) + 150 choice INSERTs (3000 x 5).
+    expect(stmts.length).toBe(100 + 2 + 1 + 5 + 150);
   });
 
   it("retire-only plan emits only chunked status UPDATEs (no deletes, no inserts)", () => {
