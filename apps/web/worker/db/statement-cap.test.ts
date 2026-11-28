@@ -5,6 +5,8 @@ import { authoredTagIdsByQuiz, quizTitlesByIds } from "./dashboard-queries";
 import { loadDrillPool, loadQuizDrillPool, userQuestionStats } from "./drill-queries";
 import { listPublishedQuizzes } from "./public-queries";
 import { loadQuizWithContent, replaceDraftContent } from "./quiz-queries";
+import { MAX_TAGS_PER_QUIZ } from "../domain/tag";
+import { publicRouter } from "../routes/public";
 import { reviewListIdsAmong } from "./review-list-queries";
 import { setQuizTags, tagIdsByKeys, tagNameMap, tagsForQuizzes } from "./tag-queries";
 
@@ -149,6 +151,25 @@ describe("no statement binds more than D1's 100 parameters", () => {
     expectWithinCap(statements);
     expect(sizes(statements.filter(into("tag")))).toEqual([100, 20]);
     expect(sizes(statements.filter(into("quiz_tags")))).toEqual([60]);
+  });
+
+  // The number of `tags=` in a URL is the caller's choice, and each becomes a parameter.
+  it("GET /api/public/quizzes: more tags than a quiz can carry is answered without a query", async () => {
+    const { env, statements } = recordingD1();
+    const query = (n: number) =>
+      ids(n, "tag")
+        .map((t) => `tags=${t}`)
+        .join("&");
+
+    const over = await publicRouter.request(`/quizzes?${query(MAX_TAGS_PER_QUIZ + 1)}`, {}, env);
+    expect(over.status).toBe(200);
+    expect(await over.json()).toEqual({ quizzes: [], related: [] });
+    expect(statements).toEqual([]);
+
+    // At the limit the tags are looked up (here nobody has authored them: same answer).
+    const at = await publicRouter.request(`/quizzes?${query(MAX_TAGS_PER_QUIZ)}`, {}, env);
+    expect(await at.json()).toEqual({ quizzes: [], related: [] });
+    expect(sizes(statements)).toEqual([MAX_TAGS_PER_QUIZ]);
   });
 
   it("replaceDraftContent: replacing a 250-question draft", async () => {

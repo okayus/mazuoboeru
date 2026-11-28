@@ -12,10 +12,12 @@ const listStatement =
   });
 
 // A multi-row INSERT whose rows bind `perRow` parameters each.
+type NumberedRow = { n: number };
+const numbered = (count: number): NumberedRow[] => Array.from({ length: count }, (_, n) => ({ n }));
 const insertStatement =
   (perRow: number) =>
-  (rows: number[]): { toSQL(): { params: unknown[] } } => ({
-    toSQL: () => ({ params: rows.flatMap((r) => Array.from({ length: perRow }, () => r)) }),
+  (rows: NumberedRow[]): { toSQL(): { params: unknown[] } } => ({
+    toSQL: () => ({ params: rows.flatMap((r) => Array.from({ length: perRow }, () => r.n)) }),
   });
 
 describe("chunk", () => {
@@ -68,7 +70,7 @@ describe("idChunks", () => {
 
 describe("rowChunks", () => {
   it("fits as many rows as the cap divided by what one row binds", () => {
-    const rows = Array.from({ length: 30 }, (_, i) => i);
+    const rows = numbered(30);
     // 4 per row (a tag row) → 25 rows; 8 per row (a question row) → 12; 5 (a choice row) → 20.
     expect(rowChunks(rows, insertStatement(4)).map((p) => p.length)).toEqual([25, 5]);
     expect(rowChunks(rows, insertStatement(8)).map((p) => p.length)).toEqual([12, 12, 6]);
@@ -77,13 +79,33 @@ describe("rowChunks", () => {
   });
 
   it("never builds a statement over the cap", () => {
-    const rows = Array.from({ length: 2000 }, (_, i) => i);
+    const rows = numbered(2000);
     for (const perRow of [1, 2, 3, 7, 33, 51, 100]) {
       const build = insertStatement(perRow);
       for (const part of rowChunks(rows, build)) {
         expect(build(part).toSQL().params.length).toBeLessThanOrEqual(100);
       }
     }
+  });
+
+  it("sizes the parts for the row shape that binds the most", () => {
+    // Like drizzle: a set column (null included) is a parameter, an undefined one a literal.
+    type TagRow = { id: string; name: string | null; note?: string | undefined };
+    const build = (part: TagRow[]): { toSQL(): { params: unknown[] } } => ({
+      toSQL: () => ({
+        params: part.flatMap((row) => Object.values(row).filter((v) => v !== undefined)),
+      }),
+    });
+    // The first row binds 2, the rest 3: measuring the first alone would allow 50 rows
+    // (150 parameters) in one statement.
+    const rows: TagRow[] = [
+      { id: "a", name: null, note: undefined },
+      ...Array.from({ length: 80 }, (_, i) => ({ id: `r${i}`, name: null, note: "n" })),
+    ];
+    const parts = rowChunks(rows, build);
+    expect(parts.map((p) => p.length)).toEqual([33, 33, 15]);
+    for (const part of parts) expect(build(part).toSQL().params.length).toBeLessThanOrEqual(100);
+    expect(parts.flat()).toEqual(rows);
   });
 
   it("returns [] for no rows without building a statement", () => {
@@ -94,7 +116,7 @@ describe("rowChunks", () => {
   });
 
   it("throws when a single row cannot fit", () => {
-    expect(() => rowChunks([1], insertStatement(101))).toThrow(/more than a statement may/);
+    expect(() => rowChunks(numbered(1), insertStatement(101))).toThrow(/more than a statement may/);
   });
 });
 

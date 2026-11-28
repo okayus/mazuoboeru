@@ -27,8 +27,8 @@ export type DrillQuestion = {
 type DrillChoice = { id: string; text: string; position: number };
 
 // The choices of a pool's questions, grouped by question in author position order.
-// is_correct is never selected (ADR-0010). A pool has no size limit — the Review List
-// grows with use — so the id list is split per D1's bound-parameter cap (selectByIds).
+// is_correct is never selected (ADR-0010). The Review List pool has no size limit, so
+// the id list is split per D1's bound-parameter cap (selectByIds).
 async function drillChoicesByQuestion(
   d: DB,
   questionIds: string[],

@@ -35,12 +35,25 @@ export function idChunks<Id>(ids: readonly Id[], build: (part: Id[]) => Built): 
   return chunk(unique, perStatement);
 }
 
-// Split the rows of a multi-row INSERT so that every statement fits the cap. A part
-// holds as many rows as the cap divided by what one row binds, measured on a one-row
-// statement — so every row must set the same columns.
-export function rowChunks<Row>(rows: readonly Row[], build: (part: Row[]) => Built): Row[][] {
-  if (rows.length === 0) return [];
-  const perRow = build(rows.slice(0, 1)).toSQL().params.length;
+// Split the rows of a multi-row INSERT so that every statement fits the cap. drizzle
+// binds a parameter for a column a row sets (null included) and writes a literal for
+// one it leaves undefined, so rows that set different columns bind different counts.
+// One row of each such shape is measured, and the parts are sized for the largest.
+export function rowChunks<Row extends object>(
+  rows: readonly Row[],
+  build: (part: Row[]) => Built,
+): Row[][] {
+  const shapes = new Map<string, Row>();
+  for (const row of rows) {
+    const shape = Object.entries(row)
+      .filter(([, value]) => value !== undefined)
+      .map(([column]) => column)
+      .sort()
+      .join();
+    if (!shapes.has(shape)) shapes.set(shape, row);
+  }
+  if (shapes.size === 0) return [];
+  const perRow = Math.max(...[...shapes.values()].map((row) => build([row]).toSQL().params.length));
   if (perRow > D1_MAX_BOUND_PARAMS) {
     throw new Error(`one row binds ${perRow} parameters, more than a statement may`);
   }
@@ -51,7 +64,8 @@ export function rowChunks<Row>(rows: readonly Row[], build: (part: Row[]) => Bui
 // (idChunks), rows concatenated in part order. The parts are separate queries, not one
 // d.batch(): drizzle-orm 0.45 rebuilds a batched D1 row from its object keys, so two
 // selected columns with the same name ("quiz"."id" and "question"."id" in a join)
-// collapse into one and the row maps to the wrong fields.
+// collapse into one and the row maps to the wrong fields. Unlike a batch, each part
+// counts toward D1's queries per Worker invocation (50 on Workers Free).
 export async function selectByIds<Id, Row>(
   ids: readonly Id[],
   build: (part: Id[]) => Built & PromiseLike<Row[]>,
