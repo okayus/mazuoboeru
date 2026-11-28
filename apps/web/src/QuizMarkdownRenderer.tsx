@@ -16,6 +16,12 @@ import remarkGfm from "remark-gfm";
 // `components` HERE only — stored content is raw markdown, so no data migration.
 const components: Components = {
   img: (props) => <span className="md-img-placeholder">{props.alt ?? ""}</span>,
+  // A GFM table gets its own horizontally scrolling frame (.md-table in index.css).
+  table: (props) => (
+    <div className="md-table">
+      <table>{props.children}</table>
+    </div>
+  ),
   a: (props) => (
     <a href={props.href} target="_blank" rel="noopener noreferrer nofollow">
       {props.children}
