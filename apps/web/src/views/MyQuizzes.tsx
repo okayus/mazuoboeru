@@ -1,6 +1,7 @@
 import { useState } from "react";
 import useSWR from "swr";
 import { api, isApiError } from "../api";
+import { joinTagInput, splitTagInput } from "../lib/tag-input";
 
 const STATUS_LABEL: Record<string, string> = {
   draft: "下書き",
@@ -100,7 +101,7 @@ function TagEditor({
   initial: string[];
   onSaved: () => void;
 }) {
-  const [value, setValue] = useState(initial.join(", "));
+  const [value, setValue] = useState(joinTagInput(initial));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -108,12 +109,8 @@ function TagEditor({
     setBusy(true);
     setErr(null);
     try {
-      const list = value
-        .split(/[,\s]+/)
-        .map((s) => s.trim())
-        .filter(Boolean);
-      const { tags } = await api.setQuizTags(quizId, list);
-      setValue(tags.join(", "));
+      const { tags } = await api.setQuizTags(quizId, splitTagInput(value));
+      setValue(joinTagInput(tags));
       onSaved();
     } catch {
       setErr("タグの保存に失敗しました");
@@ -124,11 +121,11 @@ function TagEditor({
 
   return (
     <div className="field tag-editor">
-      <span>タグ（カンマ/スペース区切り・最大5）</span>
+      <span>タグ（カンマ区切り）</span>
       <input
         value={value}
         onChange={(e) => setValue(e.target.value)}
-        placeholder="例: Docker, ネットワーク"
+        placeholder="例: Docker, API Gateway"
       />
       <button className="link" onClick={save} disabled={busy}>
         {busy ? "保存中…" : "タグを保存"}

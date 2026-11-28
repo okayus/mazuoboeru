@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api, isApiError, type QuestionInput, type QuestionType, type QuizInput } from "../api";
+import { splitTagInput } from "../lib/tag-input";
 import { navigate } from "../useRoute";
 
 type ChoiceDraft = { id: string; text: string; isCorrect: boolean };
@@ -87,10 +88,7 @@ export function CreateQuiz() {
       }),
     };
     if (description.trim()) input.description = description.trim();
-    const tagList = tags
-      .split(/[,\s]+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
+    const tagList = splitTagInput(tags);
     if (tagList.length) input.tags = tagList;
     return input;
   };
@@ -150,11 +148,11 @@ export function CreateQuiz() {
         <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} />
       </label>
       <label className="field">
-        <span>タグ（カンマ/スペース区切り・最大5・任意）</span>
+        <span>タグ（カンマ区切り・任意）</span>
         <input
           value={tags}
           onChange={(e) => setTags(e.target.value)}
-          placeholder="例: Docker, ネットワーク"
+          placeholder="例: Docker, API Gateway"
         />
       </label>
 
