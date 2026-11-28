@@ -108,6 +108,20 @@ main {
   border-radius: 8px;
 }
 
+/* ActionError: a sentence and, under it, the list of reasons. */
+div.error {
+  margin: 16px 0;
+}
+
+.error p {
+  margin: 0;
+}
+
+.error ul {
+  margin: 4px 0 0;
+  padding-left: 1.4em;
+}
+
 button {
   font: inherit;
   padding: 8px 14px;
@@ -129,6 +143,12 @@ button.link {
   color: var(--accent);
   padding: 0;
   text-decoration: underline;
+}
+
+/* The lesser of two actions side by side: outlined, so only one button reads as primary. */
+button.secondary {
+  background: #fff;
+  color: var(--accent);
 }
 
 .copy-row {

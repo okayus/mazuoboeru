@@ -10,6 +10,7 @@
 // Hono validator, so RPC can't infer the input shapes.
 import { hc, type InferResponseType } from "hono/client";
 import type { AppType } from "../worker";
+import type { PublishError } from "../worker/domain/quiz-validation";
 import type { ApiErrorBody } from "../worker/http/errors";
 
 const client = hc<AppType>("/");
@@ -85,6 +86,14 @@ export function isApiError(e: unknown): e is ApiError {
   return typeof e === "object" && e !== null && "isApiError" in e;
 }
 
+// The publish gate's reasons when `e` is the 422 that publishQuiz throws (the quiz is
+// not gradeable yet — ADR-0002); [] for any other failure.
+export function publishGateErrors(e: unknown): PublishError[] {
+  if (!isApiError(e) || e.status !== 422 || e.body?.error !== "not_publishable") return [];
+  const errors = (e.body as { errors?: PublishError[] }).errors;
+  return Array.isArray(errors) ? errors : [];
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api${path}`, {
     credentials: "same-origin",
@@ -125,6 +134,12 @@ export const api = {
   createQuiz: (input: QuizInput) =>
     request<Ok<typeof client.api.quizzes.$post>>("/quizzes", {
       method: "POST",
+      body: JSON.stringify(input),
+    }),
+  // A draft: replaces its whole content (title, description, questions) but not its tags.
+  updateQuiz: (id: string, input: QuizInput) =>
+    request<Ok<(typeof client.api.quizzes)[":id"]["$patch"]>>(`/quizzes/${id}`, {
+      method: "PATCH",
       body: JSON.stringify(input),
     }),
   publishQuiz: (id: string) =>

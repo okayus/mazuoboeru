@@ -1,6 +1,6 @@
 import { useState } from "react";
 import useSWR from "swr";
-import { api, type CreatedToken, isApiError } from "../api";
+import { api, type CreatedToken, isApiError, type TokenSummary } from "../api";
 
 export function Settings() {
   // Auth-gated read: don't retry on the 401 (shouldRetryOnError: false).
@@ -26,9 +26,19 @@ export function Settings() {
     }
   };
 
-  const revoke = async (id: string) => {
-    await api.revokeToken(id);
-    mutate();
+  // A revoked token cannot be re-enabled, and whatever uses it stops working at once.
+  const revoke = async (t: TokenSummary) => {
+    const ok = window.confirm(
+      `トークン「${t.name}」を失効させます。このトークンを使う CLI やエージェントは API を呼べなくなり、元に戻せません。よろしいですか？`,
+    );
+    if (!ok) return;
+    setActionError(null);
+    try {
+      await api.revokeToken(t.id);
+      mutate();
+    } catch {
+      setActionError("失効に失敗しました");
+    }
   };
 
   if (needLogin)
@@ -94,7 +104,7 @@ export function Settings() {
                 <td>{t.revokedAt ? "失効済み" : "有効"}</td>
                 <td>
                   {t.revokedAt ? null : (
-                    <button className="link" onClick={() => revoke(t.id)}>
+                    <button className="link" onClick={() => revoke(t)}>
                       失効
                     </button>
                   )}

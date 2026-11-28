@@ -1,7 +1,9 @@
 import { useState } from "react";
 import useSWR from "swr";
-import { api, isApiError } from "../api";
+import { api, type AuthorQuizSummary, isApiError, publishGateErrors } from "../api";
+import { publishErrorMessages } from "../lib/publish-errors";
 import { joinTagInput, splitTagInput } from "../lib/tag-input";
+import { ActionError, type ActionFailure } from "./ActionError";
 
 const STATUS_LABEL: Record<string, string> = {
   draft: "下書き",
@@ -14,27 +16,45 @@ export function MyQuizzes() {
   const { data, error, mutate } = useSWR("quizzes/mine", () => api.myQuizzes(), {
     shouldRetryOnError: false,
   });
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<ActionFailure | null>(null);
 
   const needLogin = isApiError(error) && error.status === 401;
 
-  const publish = async (id: string) => {
+  // Publishing cannot be undone (CONTEXT.md Publish), so it asks first.
+  const publish = async (q: AuthorQuizSummary) => {
+    const ok = window.confirm(
+      `「${titleOf(q)}」を公開します。公開すると全ユーザーに見え、下書きには戻せません。よろしいですか？`,
+    );
+    if (!ok) return;
     setActionError(null);
     try {
-      await api.publishQuiz(id);
+      await api.publishQuiz(q.id);
       mutate();
     } catch (e) {
+      const reasons = publishErrorMessages(publishGateErrors(e));
       setActionError(
-        isApiError(e) && e.status === 422
-          ? "公開できません: 設問・選択肢・正解の条件を満たしていません。"
-          : "公開に失敗しました",
+        reasons.length
+          ? { message: `「${titleOf(q)}」は、次を満たすまで公開できません。`, reasons }
+          : { message: "公開に失敗しました" },
       );
     }
   };
 
-  const del = async (id: string) => {
-    await api.deleteQuiz(id);
-    mutate();
+  // There is no restore, and a published quiz also leaves other people's Review Lists.
+  const del = async (q: AuthorQuizSummary) => {
+    const ok = window.confirm(
+      q.status === "published"
+        ? `公開中の「${titleOf(q)}」を削除します。タイムラインと、ほかの人の復習リストからも消えます。元に戻せません。よろしいですか？`
+        : `「${titleOf(q)}」を削除します。元に戻せません。よろしいですか？`,
+    );
+    if (!ok) return;
+    setActionError(null);
+    try {
+      await api.deleteQuiz(q.id);
+      mutate();
+    } catch {
+      setActionError({ message: "削除に失敗しました" });
+    }
   };
 
   if (needLogin)
@@ -45,7 +65,8 @@ export function MyQuizzes() {
     );
 
   const items = data?.quizzes;
-  const errMsg = actionError ?? (error ? "読み込みに失敗しました" : null);
+  const failure: ActionFailure | null =
+    actionError ?? (error ? { message: "読み込みに失敗しました" } : null);
 
   return (
     <div>
@@ -55,7 +76,7 @@ export function MyQuizzes() {
           ＋ 新しいクイズを作る
         </a>
       </p>
-      {errMsg ? <p className="error">{errMsg}</p> : null}
+      {failure ? <ActionError failure={failure} /> : null}
       {error ? null : !items ? (
         <p>読み込み中…</p>
       ) : items.length === 0 ? (
@@ -65,19 +86,17 @@ export function MyQuizzes() {
           {items.map((q) => (
             <li key={q.id} className="card">
               <div className="q-head">
-                <strong>{q.title || "（無題）"}</strong>
+                <strong>{titleOf(q)}</strong>
                 <span className="badge">{STATUS_LABEL[q.status] ?? q.status}</span>
               </div>
               <div className="btn-row">
-                {q.status === "draft" ? (
-                  <button onClick={() => publish(q.id)}>公開する</button>
-                ) : null}
+                {q.status === "draft" ? <button onClick={() => publish(q)}>公開する</button> : null}
                 {q.status === "published" ? (
                   <a className="btn" href={`#/quiz/${q.id}`}>
                     挑戦画面を見る
                   </a>
                 ) : null}
-                <button className="link" onClick={() => del(q.id)}>
+                <button className="link" onClick={() => del(q)}>
                   削除
                 </button>
               </div>
@@ -89,6 +108,8 @@ export function MyQuizzes() {
     </div>
   );
 }
+
+const titleOf = (q: AuthorQuizSummary): string => q.title || "（無題）";
 
 // Inline per-quiz tag editor. Tags are quiz-level metadata, editable on any status
 // (ADR-0002), so this is also how existing/published quizzes get tagged.
