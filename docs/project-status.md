@@ -7,7 +7,7 @@
 > - 後戻りしにくい決定の理由 → [docs/adr/](adr/)（正典）
 > - 用語の正典 → [CONTEXT.md](../CONTEXT.md) / 働き方の規約 → [CLAUDE.md](../CLAUDE.md)
 >
-> **最終更新: 2026-11-28**（#110 の本番反映と、§「ここから必要なもの」E＝UX 改善の候補一覧を追加。この日の本番の実測: `/health` ok・タグ 165・タグ付き公開クイズ 89・SPA `index-DjbIE4dD.js`。更新したら日付と §「いま動いているもの」を直す）
+> **最終更新: 2026-11-28**（#110 の本番反映、§「ここから必要なもの」E＝UX 改善の候補一覧の追加、E のうち不具合 6 件〔#112〜#115〕の本番反映。この日の本番の実測: `/health` ok・タグ 165・タグ付き公開クイズ 89・SPA `index-DVAkYt6O.js`。更新したら日付と §「いま動いているもの」を直す）
 
 ---
 
@@ -37,7 +37,14 @@
 - **タグ探索グラフ `#/tags`（グラフ PR **#86**・2026-08-21 実装・**本番反映・実機確認済み 2026-08-21・main `458f240`**）**: [ADR-0016](adr/0016-flat-tags-related-tags-derived-from-quizzes.md) の「実装の切り方」の 2 本目。①**API** `GET /api/public/tag-graph`（公開・認証不要）＝公開クイズ→タグの対応表 `{tags:[{id,name}], quizzes:[{id,title,tagIds}]}`（`status='published' AND deleted_at IS NULL` を SQL で適用・新しい順・50 件上限なし・タグ無しクイズは含まない。**draft にしか付いていないタグは現れない**＝件数は存在シグナル。実機で draft 専用タグの非露出を確認）。純粋プレゼンタ `worker/presenters/tag-graph.ts`（3 tests）②**core** に `cooccurrenceEdges`（無向共起・a<b 正準・件数降順）と `tagGraph(items, selected)`（選択の該当クイズに付くタグ＝ノード〔選択タグ自身も含み件数＝該当数〕＋該当クイズ内の共起＝エッジ。非選択ノード＝`relatedTagCounts` と一致する不変条件を test）を追加（8 tests・計 20）③**SPA** `#/tags`＝`views/TagExplorer.tsx`（1 回の fetch＋`useMemo` で導出・チップ「人気のタグ／一緒に付いているタグ」全件・選択 ✕・該当クイズ一覧は選択時のみ）＋`views/TagGraphCanvas.tsx`（**d3-force はレイアウト計算のみ・DOM は React が SVG で描く**。ノード半径 ∝ √件数・線の太さと不透明度 ∝ 共起数〔1 回だけの線は薄く＝毛玉対策〕・ラベルは上位 40＋選択/hover/隣接・hover で非隣接を減光・選択変更時はノードを id で引き継いで位置を保つ＝`reconcileNodes`・**viewBox をノードの外接矩形へ滑らかに自動フィット**＝`fitViewBox`/`approachViewBox`〔絞り込み後の数ノードが広いキャンバス中央に固まるのを防ぐ。文字と線幅は画面上で一定〕・`<g role=button tabIndex=0>` で Enter/Space も可）。レイアウトの純粋部分は `src/lib/tag-graph-layout.ts`（18 tests）。Timeline に「グラフで探す →」導線、nav に「タグ」（公開・未ログインでも可）④依存追加 `d3-force@3`＋`@types/d3-force`（client バンドル 266kB・worker シンボル混入なし）。**検証**: tsc・lint・fmt・build・unit **208**（core 20／web 120／cli 68）緑＋**使い捨て Playwright で実ブラウザ検証**（e2e seam で 4 公開＋1 draft を作成→API の形・draft 非露出→`#/tags` 7 ノード・線あり・HTTP ノード＞linux ノード→HTTP クリックで 4 ノードに縮小・該当 2 件・related 3 チップ→rest チップ追加で AND＝1 件・カードが `#/quiz/:id`→✕ で外す→解除で 7 ノード→キーボード Enter で選択→未ログインでも描画）＋**本番規模の負荷確認**（84 クイズ／123 タグ／1135 エッジ・payload 34KB・123 ノード描画 46ms・選択解除後も約 60 commit/s・スクリーンショットで可読性を確認し線の不透明度／反発／hover 減光を調整）。既存 e2e 6/6 緑。migration なし。**merge**: PR はまず人間判断用にトレーラー無しで開き（新依存＋公開 endpoint）、ユーザ指示で **Relay-Merge**＝push 済みのため amend せず空コミット `6028aca` にトレーラー → 直後に `git switch main` → リレーが次 tick で push・CI green 後に squash merge・remote/local ブランチとも削除（`git ls-remote` 監視で確認・空 PR ループなし＝memory `relay-merge-loop-gotcha` 2026-08-21 追記）。**本番確認（2026-08-21）**: `Workers Builds: mazuoboeru` **success**（main `458f240`）／SPA が **`index-DuQBdeGt.js`（ローカル build と一致）** を配信／`GET /api/public/tag-graph` → **200 `application/json` 33KB＝タグ 134・タグ付き公開クイズ 69・対応 364 行**（全 `tagIds` がタグ一覧に解決・未使用タグなし・先頭＝最新公開）。ハブは **web基礎 26・todoアプリ 25・linux 12・Docker 11・実力編 11**＝ADR-0016 が予見した「シリーズ／難度ラベルのハブ化」がそのまま見える（モデルは触らず描画の重みで扱う方針どおり）。
 - **その先の実装候補（次々セッション以降）**: ~~⓪タグ探索グラフ（グラフ PR）~~ → **実装済み（2026-08-21・上記エントリ）**／グラフの後続候補〔ノードのドラッグ／ズーム・選択の URL 化（`#/tags?tags=`）・タイムラインとの選択共有・同義タグ（`security`/`セキュリティ`）の alias は別 ADR〕／①Phase 2 残〔人気/ランキング・作者ページ・追加設問形式 `short`（実装・ローカル検証済＝ADR-0012・本番反映前）→`boolean`→`cloze`・Passkey・通報の Discord 通知・~~CLI npm 配信~~（→ ✅ **実装・公開完了**（実装2026-07-13・main反映＋実publish 2026-08-13・[ADR-0015](adr/0015-cli-npm-distribution.md)）〕／②Phase 3 残〔タグ別習熟度（`answer` の蓄積をタグ別に集計）〕／③ツールチェイン段2〔dev/build の Rolldown 化＝wrangler 3→4＋@cloudflare/vite-plugin 1.x＋`vp build`/`vp dev`＋ratelimit 正式形移行。段1（lint/fmt/CI）は #63 反映済み＝[ADR-0009](adr/0009-vite-plus-toolchain.md)〕／④Phase 1 残〔投稿 per-user レート制限＝一般公開前・当面 allowlist で代替〕。⑤Attempt の引退は **#69 で本番反映済み**（main `a0918512`・上記エントリ参照）。⑥**クイズ削除・公開後編集ライフサイクル（§D）の残り**〔根治①＝公開後編集は **#75 で本番反映済み**（ADR-0014・上記エントリ）。残＝**Web 編集 UI**（CreateQuiz の edit モード化＋MyQuizzes「編集」導線・重大編集の警告表示）／consumer 側 `../mazuoboeru-quizzes/` の追従（リポ外・「公開後はタイトル・説明・タグのみ」の記述を撤廃し update フローへ）／D-4 ダッシュボードプレースホルダ小修正／D-3 quiz deleted の status 統合（次の quiz rebuild に相乗り）〕／⑦**TypeScript 7（tsgo）へ workspace の typecheck を更新**〔GA 済み 7.0.2・native tsc で tsc --noEmit 高速化。CLI ビルド用途は vp pack 採用で不要になったが typecheck 更新は独立の価値＝[ADR-0015](adr/0015-cli-npm-distribution.md) spike 知見〕。
 - **描画中の例外で白紙にしない（2026-11-28・#110＝main `953b254`・本番反映・実機確認済み）**: エラー境界が無いので、描画中の例外で画面が白紙になり、戻る手段が無かった。入り口は 2 つで、配備をまたいで開いたままのタブが消えた Markdown チャンクを取りに行く場合と、API 応答の形が変わった場合。`createRoot` の `onUncaughtError` で `FatalScreen`（「再読み込み」ボタン）を描く。class は使わず、`reportError` で console と window の error への報告を保つ。e2e に `fatal.spec.ts` を足した（計 7 件）。サーバ・DTO・migration の変更なし。本番確認は §「いま本番で動いているもの」の行。
-- **UX 改善の候補一覧（2026-11-28 調査・未着手）**: タイムラインの説明文とタグの多さを起点に全画面を調べ、§「ここから必要なもの」E に 40 件を並べた。E-2 の 4 件は不具合（復習リスト 100 問以上でドリルが 500／マイクイズは 101 件目から 500／「タグを保存」が空白入りのタグを壊す／長い URL でモバイルが横にはみ出す）で、設計判断なしに直せる。タグの「ハブ＋孤立」（E-1a）は grill 待ち。着手順は未決。
+- **UX 改善の候補一覧（2026-11-28 調査）**: タイムラインの説明文とタグの多さを起点に全画面を調べ、§「ここから必要なもの」E に 40 件を並べた。不具合の 6 件（B1〜B4・S1・S2）は同じ日に直した（次の項）。残る 34 件の着手順は未決で、タグの「ハブ＋孤立」（E-1a）は grill 待ち。
+- **E の不具合 6 件を修正（2026-11-28・#112〜#115・本番反映・実機確認済み）**: 持ち主の方針「不具合から」で進めた。DTO と migration の変更は無い（#112 は Worker の SQL、ほかは client）。
+  - **#112（main `8146e18`）B1・B2**: id リストを 1 文の `IN` に束ねた SQL が、D1 の 1 文 100 パラメータを超えて 500 になっていた。`worker/db/bound-params.ts` の `selectByIds`・`idChunks`・`rowChunks` は、文が id リスト（INSERT は 1 行）のほかに束ねるパラメータ数を 1 件ぶんの文から測って分ける。手で数えた定数（`IN_CHUNK`・`IDS_PER_STMT`・`QUESTION_PARAMS_PER_ROW`）は消した。id リストで絞る SELECT・UPDATE・DELETE と複数行 INSERT は、すべてこれを通す。同じ原因でまだ起きていなかった 2 件も直した（新しいタグ 26 個以上の保存＝`tag` の INSERT が 104 パラメータ。`GET /api/public/quizzes` に `tags=` を 101 個＝`MAX_TAGS_PER_QUIZ` を超える AND は何にも一致しないので、クエリの前に空を返す）。分割した SELECT は `d.batch()` に載せない（drizzle-orm 0.45 の D1 batch は行をオブジェクトのキーから組み直すので、同名のカラムを 2 つ選ぶ文で列がずれる）。分割 1 本は D1 のクエリ 1 本に数えられる（Workers Free は 1 回の呼び出しで 50 本まで）。
+  - **#113（main `5d7ce76`）B3**: タグ欄の区切りをカンマ（ASCII・全角 `，`・読点 `、`）と改行にした（`src/lib/tag-input.ts`）。ラベルは「カンマ区切り」で、上限の数は書かない。区切り文字を名前に含むタグはこの欄で往復できない（本番 165 タグには無い）。
+  - **#114（main `aaf0a22`）B4**: `body` に `overflow-wrap: anywhere`。はみ出しは Markdown だけでなく、素のテキストのタイトル・選択肢・正解・出典でも起きていた。GFM の表は `.md-table` の枠の中で横にスクロールし、表の中は `overflow-wrap: normal`。`.badge` は折り返さない。
+  - **#115（main `c929c81`）S1・S2**: マイクイズの「公開する」「削除」、設定の PAT「失効」、作成画面の「保存して公開」は `window.confirm` で確かめてから実行する。作成画面は「保存して公開」が主ボタン。公開ゲートが 422 を返したら作成画面に留まり、サーバの理由を設問番号つきで出す（`src/lib/publish-errors.ts`）。保存済みの下書きの id を持ち、やり直しは PATCH でその下書きを更新する（前は POST し直して下書きが増えた）。
+  - **検証**: #112 はローカルの D1 に 1 作者 102 クイズ・設問 100 問のクイズ・復習リスト 130 問・102 クイズへの回答を入れ、修正前は `GET /api/drill`・`/api/quizzes/mine`・`/api/dashboard`・`/api/drill/quiz/:id`・`tags=` 101 個・新しいタグ 30 個の `PUT tags` が 500、修正後はすべて 200（件数・選択肢の順・分割をまたぐ集計が一致）。設問 100 問 × 選択肢 20 個の作成・下書きの全置換・公開後編集（更新 60・追加 10・retire 40）も 200。回帰テスト `worker/db/statement-cap.test.ts` は、届いた文を記録する D1 binding に各 query 関数を走らせ、100 個を超える文が無いことを見る（修正前の queries では 12 件すべて落ちる）。#113〜#115 は実ブラウザ（Chromium）で確かめた: `API Gateway`・`AWS` を編集せず保存して 2 タグのまま／区切れない 140〜160 字の URL を入れた 8 画面の文書幅が 390px 幅で 1131〜1852px → 390px／確認をキャンセルすると書き込み 0 件、正解なしの公開は作成画面に留まり、直してやり直すと公開済み 1 件だけが残る。4 本とも `pnpm run ci` と `pnpm e2e` 7/7 が緑（merge 後の main の unit は web 195・cli 68・core 20）。本番確認は §「いま本番で動いているもの」の行。
+  - **残り**: 本番で B1 が起きていたか（持ち主の復習リストが 100 問以上だったか）は、ログインが要るので確かめていない。持ち主が `#/drill` を開けば分かる。
 - **本番**: https://mazuoboeru.shiraoka.workers.dev
 
 ---
@@ -75,6 +82,7 @@
 | **公開後編集＋設問 retire（#75）** | ✅ **稼働（2026-07-07 本番確認）** | `PATCH /api/quizzes/:id` が published でも content 編集を受理（diff-apply・編集ゲート 422 `not_gradeable`・type 変更 409・未知 id 400・diff サマリ応答）。設問削除＝`question.status='retired'`（不可逆・履歴は残る）。migration 0011（ADD COLUMN）は Workers Builds が自動適用＝**公開 read が `question.status` を SELECT して 200**＝適用の行動的証拠。CLI に `mzo update` 追加（[ADR-0014](adr/0014-published-quiz-editing-and-question-retirement.md)） |
 | **ホットリスト単問ダイアログ（#70）** | ✅ **稼働（2026-06-28 本番確認）** | my hot list の各行に「解く」を追加＝その1問だけをダイアログで解く・ホットリストから離脱しない。ダイアログ内で回答→サーバー採点 `POST /api/drill/answers`（無改変・既存）→即時フィードバック表示。新エンドポイント `GET /api/drill/question/:questionId` **401**（session 限定・`is_correct` 伏せ・公開ゲート）。「出典」は引用元クイズへのリンク据え置き。スキーマ変更・マイグレーション・ADR なし。回答は通常の `Answer` なのでダッシュボード自動算入。本番 SPA `index-BpC06qSJ.js` 配信・Workers Builds success・既存 e2e 回帰なし |
 | **描画エラー時の再読み込み画面（#110）** | ✅ **稼働（2026-11-28 本番確認）** | main `953b254` の `Workers Builds: mazuoboeru` が success。SPA が `index-DjbIE4dD.js`（ローカル build と一致）を配信。実ブラウザで Markdown チャンクの要求を存在しない `/assets/gone.js` へ向け直すと（Worker は `200 text/html` を返す）、「表示できませんでした」と「再読み込み」が出て、エラーは `pageerror` に届く。差し替えを外して「再読み込み」を押すとタイムライン 50 件が戻る |
+| **E の不具合 6 件（#112〜#115）** | ✅ **稼働（2026-11-28 本番確認）** | main `c929c81`・`8146e18` の `Workers Builds: mazuoboeru` が success（14:33 UTC）。SPA が `index-DVAkYt6O.js`・`index-qy6pAt-I.css`（ローカル build と一致）を配信し、JS に確認の文言（「下書きには戻せません」）、CSS に `overflow-wrap:anywhere` と `.md-table` がある。`GET /api/public/quizzes` に `tags=` を 101 個並べると 200 で空（修正前のコードはローカルで 500）＝ #112 の Worker が動いている。分割を通る公開の読み取りも正常: タイムライン 50 件（設問数 9〜46・タグは名前順）、選択式 27 問のクイズで選択肢 114 個が位置順、`tags=web基礎&tags=todoアプリ` が 25 件、`tag-graph` はタグ 165・クイズ 89。`/api/drill`・`/api/quizzes/mine`・`/api/dashboard`・`/api/review-list` は未ログインで 401 |
 
 > つまり **データ層・公開読み取り・採点・セキュリティ境界・ログイン入口まで本番で生きている**。Phase 1 縦切りは人間がブラウザで端から端まで使える状態。**Phase 2（発見と振り返り）の主要機能も本番で稼働**（タグ検索・ダッシュボード・my hot・1画面1問の挑戦・単問ダイアログ）。
 
@@ -122,9 +130,9 @@
 3. **削除の状態化は「次に quiz を rebuild する migration」に相乗り**: `quiz.status` は既に 3 値の状態機械（`draft|published|hidden`・hidden への書き込み経路は未実装）で、`deleted_at` はその外の第 2 軸＝二重管理がクエリ汚染の源。`deleted`（or `retracted`）を status に統合して公開述語を `status='published'` 1 本に畳み、`deleted_at` は監査時刻へ格下げるのが筋。ただし D1 の CHECK 変更＝quiz の table rebuild（0008 の子 repoint 手順・スキル `cloudflare-d1-drizzle-migration`）なので**単独 migration では割に合わない**＝次に quiz を rebuild する機会に相乗りする。着手時に ADR-0002 へ追記（ソフト削除根拠の語彙を「他人の attempt 履歴が孤立」→「answer 履歴の自立性」へ更新）＋ CONTEXT.md へ削除／ハード削除の用語を追加。
 4. **独立の小修正**: ダッシュボード per-quiz 軸の「（削除済みのクイズ）」プレースホルダが**論理削除では発火しない**（`worker/db/dashboard-queries.ts` の `quizTitlesByIds` が `deleted_at` を見ない＝行が消える物理削除でしか undefined にならない。プレースホルダは `worker/routes/dashboard.ts`）。ラベルの意図と実挙動を一致させる（deleted_at を見てプレースホルダへ置換するか、実タイトル表示を仕様として明記）。
 
-### E. UX 改善の候補一覧（2026-11-28 調査・未着手）
+### E. UX 改善の候補一覧（2026-11-28 調査・6 件修正済み・残り 34 件）
 
-タイムラインの説明文とタグの多さ（持ち主の指摘）を起点に、全画面を調べた結果である。着手順は未決で、E-1a は grill が要る。
+タイムラインの説明文とタグの多さ（持ち主の指摘）を起点に、全画面を調べた結果である。E-2 の 4 件と S1・S2 は 2026-11-28 に直した（#112〜#115。内容は §30秒の当該項目）。残りの着手順は未決で、E-1a は grill が要る。
 
 調べ方は 3 つ。全ビューのコード読解。本番の公開 API（2026-11-28 時点でタグ 165・タグ付き公開クイズ 89）。ローカルの e2e Worker に本番の公開クイズ 89 件を写し（正解は仮）、回答 835 件・復習リスト 130 問を入れて、Chromium の 1280×900 と 390×844 で測った値。根拠の欄は、無印が実測、〔コード〕がコード読解のみ、〔未確認〕が本番では未確認を表す。規模は見積もりで、小＝クライアント 1〜2 ファイル、中＝API・DTO の変更か複数画面、大＝設計判断か新しい画面。
 
@@ -158,21 +166,21 @@
 - 推奨は (c)。`packages/core` の純粋関数にして、タイムラインのチップと `#/tags` のグラフ（最上段のノードが 10 個になる）で共用する。保存しない導出なので、ADR-0016 の範囲に収まる。
 - grill で決めること: 定義（a・b・c）と CONTEXT.md の用語（ハブ・孤立にあたる語）。孤立の出し方（代表タグのチップか、クイズそのものを並べるか。増分 1 のチップは 1 クイズにしか届かない）。最上段に無いタグへの逃げ道（タグ名で絞る入力、「すべて表示」）。絞り込みを止める条件（件数の決め打ちではなく、一覧が 1 画面に収まるなど）。カード上のタグ（1 行に収まるぶんをハブ順に出し、残りは「+N」にするか）。
 
-#### E-2. 壊れる・壊す（設計判断なしで直せる不具合）
+#### E-2. 壊れる・壊す（設計判断なしで直せる不具合）— ✅ 4 件とも修正済み（2026-11-28）
 
 | ID | 改善点 | 根拠 | 方向 | 規模 |
 | --- | --- | --- | --- | --- |
-| B1 | 復習リストが 100 問以上だとドリルが開けない | ローカルで `GET /api/drill` は 99 問で 200、100 問で 500（`D1_ERROR: too many SQL variables`）。画面は「読み込みに失敗しました」。`loadDrillPool` が `inArray(choice.questionId, ids)` に全 id を束ねている。D1 の上限は 1 文 100 パラメータ（#65 で本番実測）。本番の review_list は 2026-08-21 に 343 行あったので、持ち主の一覧が 100 問以上なら、いま起きている〔未確認〕 | 本番で `#/drill` を開いて確かめる。直し方は B2 と同じ | 小 |
-| B2 | 同じ原因で、101 件目から 500 になる画面が 3 つある | ローカルで、マイクイズ（`GET /api/quizzes/mine`）は作者の未削除クイズ 101 件で 500（本番は公開だけで 89 件）。ダッシュボードは回答したクイズ 101 種で 500。設問 100 問のクイズ（zod の上限）は公開できるが、挑戦（`GET /api/drill/quiz/:id`）が 500。公開の `?tags=` も 101 個で同じになるはず〔コード〕 | `tag-queries.ts` の `chunks` を、id リストを渡す `inArray` すべてに当てる（`drill-queries.ts`・`dashboard-queries.ts`・`review-list-queries.ts`・`tagsForQuizzes`・`tagIdsByKeys`・`loadQuizWithContent`）。#65 と同じ `.toSQL().params` の回帰テストを付ける | 小 |
-| B3 | マイクイズの「タグを保存」が、空白を含むタグを壊す | `API Gateway, AWS` のクイズを編集せずに保存すると `AWS, Gateway, api` になる。入力を `/[,\s]+/` で割っている（MyQuizzes と CreateQuiz）。サーバは空白入りのタグを受け付け、本番に `API Gateway` がある。同じ欄の「最大5」も古い（サーバは 30、本番の最大は 13） | 区切りをカンマと改行に限る。ラベルを直す | 小 |
-| B4 | 長い URL 1 本で、モバイルのページ全体が横にはみ出す | 390px 幅のタイムラインで、説明文中の URL（幅 421px）がレイアウト幅を 481px に広げる。設問文と解説でも起きる（T1 の後も残る） | `.md` に `overflow-wrap: anywhere`。GFM の表は横スクロールの枠で包む | 小 |
+| B1 | 復習リストが 100 問以上だとドリルが開けない | ローカルで `GET /api/drill` は 99 問で 200、100 問で 500（`D1_ERROR: too many SQL variables`）。画面は「読み込みに失敗しました」。`loadDrillPool` が `inArray(choice.questionId, ids)` に全 id を束ねている。D1 の上限は 1 文 100 パラメータ（#65 で本番実測）。本番の review_list は 2026-08-21 に 343 行あったので、持ち主の一覧が 100 問以上なら、いま起きている〔未確認〕 | ✅ **#112 で修正**。本番で起きていたかは未確認（持ち主が `#/drill` を開けば分かる） | 小 |
+| B2 | 同じ原因で、101 件目から 500 になる画面が 3 つある | ローカルで、マイクイズ（`GET /api/quizzes/mine`）は作者の未削除クイズ 101 件で 500（本番は公開だけで 89 件）。ダッシュボードは回答したクイズ 101 種で 500。設問 100 問のクイズ（zod の上限）は公開できるが、挑戦（`GET /api/drill/quiz/:id`）が 500。公開の `?tags=` も 101 個で同じになるはず〔コード〕 | ✅ **#112 で修正**。`worker/db/bound-params.ts` の `selectByIds`・`idChunks`・`rowChunks` を、id リストを渡す文と複数行 INSERT のすべてに当てた。公開の `?tags=` は `MAX_TAGS_PER_QUIZ` を超えたら空を返す。回帰テストは `statement-cap.test.ts` | 小 |
+| B3 | マイクイズの「タグを保存」が、空白を含むタグを壊す | `API Gateway, AWS` のクイズを編集せずに保存すると `AWS, Gateway, api` になる。入力を `/[,\s]+/` で割っている（MyQuizzes と CreateQuiz）。サーバは空白入りのタグを受け付け、本番に `API Gateway` がある。同じ欄の「最大5」も古い（サーバは 30、本番の最大は 13） | ✅ **#113 で修正**。区切りはカンマ（全角・読点を含む）と改行。ラベルは「カンマ区切り」 | 小 |
+| B4 | 長い URL 1 本で、モバイルのページ全体が横にはみ出す | 390px 幅のタイムラインで、説明文中の URL（幅 421px）がレイアウト幅を 481px に広げる。設問文と解説でも起きる（T1 の後も残る） | ✅ **#114 で修正**。素のテキスト（タイトル・選択肢・正解・出典）でも起きていたので、`body` に `overflow-wrap: anywhere` を置いた。GFM の表は `.md-table` の枠で横にスクロールする | 小 |
 
 #### E-3. 取り消せない操作と、失敗の伝わり方
 
 | ID | 改善点 | 根拠 | 方向 | 規模 |
 | --- | --- | --- | --- | --- |
-| S1 | 公開（不可逆）・削除・PAT 失効に確認を入れる | マイクイズの「公開する」と「削除」は 1 クリックで即実行される（`src` に `confirm` が 1 つも無い）。削除と失効は、失敗しても何も出ない〔コード〕。作成画面は「下書き保存」と「保存して公開」が同じ見た目で並ぶ | 公開は「取り消せません」の確認、削除は確認か取り消し。主ボタンは 1 つにする | 小 |
-| S2 | 公開できなかった理由を表示する | 正解を選び忘れて「保存して公開」を押すと、下書きとして保存され `#/mine` に移るが、メッセージが出ない（`setError` の直後に `navigate` するため） | 作成画面に留めて理由を出すか、移動先で出す | 小 |
+| S1 | 公開（不可逆）・削除・PAT 失効に確認を入れる | マイクイズの「公開する」と「削除」は 1 クリックで即実行される（`src` に `confirm` が 1 つも無い）。削除と失効は、失敗しても何も出ない〔コード〕。作成画面は「下書き保存」と「保存して公開」が同じ見た目で並ぶ | ✅ **#115 で修正**。公開・削除・失効・「保存して公開」は `window.confirm` で確かめる。削除は確認にした（取り消しは復元の API が要る）。主ボタンは「保存して公開」 | 小 |
+| S2 | 公開できなかった理由を表示する | 正解を選び忘れて「保存して公開」を押すと、下書きとして保存され `#/mine` に移るが、メッセージが出ない（`setError` の直後に `navigate` するため） | ✅ **#115 で修正**。作成画面に留まり、サーバが返した理由を設問番号つきで出す。やり直しは保存済みの下書きを PATCH で更新する | 小 |
 | S3 | 保存できなかった理由を欄ごとに表示する | 設問文か選択肢が空だと `POST /api/quizzes` は 400 `invalid_body`（zod の issues つき）を返すが、画面は「保存に失敗しました」だけ。設問 0 件の下書きは API では通るのに、作成画面は空の設問 1 つを必ず送るので、未完成の下書き（CONTEXT.md Draft）を Web では保存できない | issues の path を欄に対応づける。空の設問と選択肢は送らない | 中 |
 | S4 | 作成できない人に、入力の前に伝える | `403 not_allowed_creator` も「保存に失敗しました」になる〔コード〕。ゲートは本番で ON なので、持ち主以外は全部入力してから失敗する | `/api/auth/me` に作成可否を足し、ナビの「作る」と作成画面で先に伝える | 小 |
 | S5 | OAuth の失敗を表示する | サーバは `/?auth_error=…` に戻すが、エラー文を出すのは `#/login` のビューだけなので、タイムラインが何も言わずに表示される。クエリは URL に残り、後で「ログイン」を開くと古いエラーが出る | 戻し先を `/?auth_error=…#/login` にする。表示後にクエリを消す | 小 |
@@ -223,7 +231,7 @@
 
 #### 着手順の候補（未決）
 
-- 不具合から（E-2 と S1・S2）。設計判断が要らず、マイクイズが 101 件に届く前に B2 を直せる。見た目は変わらない。
+- ~~不具合から（E-2 と S1・S2）~~ → ✅ 済み（2026-11-28・#112〜#115）。
 - 依頼の中心から（T1＋L1、続けて E-1a の grill → T2〜T4）。タイムラインの見た目が最も変わる。E-1a は用語と定義を決めるまで実装に入れない。
 - 主ループから（D1〜D3）。回答のたびに効く。タイムラインは後になる。
 
