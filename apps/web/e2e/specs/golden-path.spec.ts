@@ -25,6 +25,11 @@ test("author publishes a quiz; another account challenges it and is server-grade
   // Mark choice 1 ("4") correct — the radio in the first choice row.
   await page.locator(".choice-edit").first().locator('input[type="radio"]').check();
 
+  // Publishing is irreversible, so the button asks first; the author confirms.
+  page.once("dialog", (dialog) => {
+    expect(dialog.message()).toContain("下書きには戻せません");
+    void dialog.accept();
+  });
   await page.getByRole("button", { name: "保存して公開" }).click();
 
   // Lands on My Quizzes with the quiz published (not left as a draft).

@@ -1,7 +1,16 @@
 import { useState } from "react";
-import { api, isApiError, type QuestionInput, type QuestionType, type QuizInput } from "../api";
+import {
+  api,
+  isApiError,
+  publishGateErrors,
+  type QuestionInput,
+  type QuestionType,
+  type QuizInput,
+} from "../api";
+import { publishErrorMessages } from "../lib/publish-errors";
 import { splitTagInput } from "../lib/tag-input";
 import { navigate } from "../useRoute";
+import { ActionError, type ActionFailure } from "./ActionError";
 
 type ChoiceDraft = { id: string; text: string; isCorrect: boolean };
 type QuestionDraft = {
@@ -32,9 +41,12 @@ export function CreateQuiz() {
   const [description, setDescription] = useState("");
   const [tags, setTags] = useState("");
   const [questions, setQuestions] = useState<QuestionDraft[]>([emptyQuestion()]);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ActionFailure | null>(null);
   const [needLogin, setNeedLogin] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Set once this form has been saved. A publish that fails leaves the author here with
+  // the draft already stored, so the next save must update that draft, not add another.
+  const [draftId, setDraftId] = useState<string | null>(null);
 
   const patchQuestion = (qi: number, fn: (q: QuestionDraft) => QuestionDraft) =>
     setQuestions((qs) => qs.map((q, i) => (i === qi ? fn(q) : q)));
@@ -94,28 +106,50 @@ export function CreateQuiz() {
   };
 
   const save = async (publish: boolean) => {
+    // Publishing cannot be undone (CONTEXT.md Publish), so it asks first.
+    if (publish) {
+      const ok = window.confirm(
+        `「${title.trim() || "（無題）"}」を保存して公開します。公開すると全ユーザーに見え、下書きには戻せません。よろしいですか？`,
+      );
+      if (!ok) return;
+    }
     setBusy(true);
     setError(null);
     try {
-      const { id } = await api.createQuiz(buildInput());
+      const input = buildInput();
+      let id = draftId;
+      if (id === null) {
+        id = (await api.createQuiz(input)).id;
+        setDraftId(id);
+      } else {
+        await api.updateQuiz(id, input);
+        await api.setQuizTags(id, input.tags ?? []);
+      }
       if (publish) {
         try {
           await api.publishQuiz(id);
         } catch (e) {
-          if (isApiError(e) && e.status === 422) {
-            setError(
-              "公開条件を満たしていません（タイトル / 設問1つ以上 / 選択式は選択肢2つ以上＋単一は正解1つ・複数は正解1つ以上 / 一問一答は許容解1つ以上）。下書きとして保存しました。",
-            );
-            navigate("/mine");
-            return;
-          }
-          throw e;
+          // The draft is saved; stay on the form so the author can fix it and retry.
+          const reasons = publishErrorMessages(publishGateErrors(e));
+          setError(
+            reasons.length
+              ? {
+                  message:
+                    "公開できませんでした。入力した内容は下書きとして保存してあります。次を直して、もう一度「保存して公開」を押してください。",
+                  reasons,
+                }
+              : {
+                  message:
+                    "下書きは保存しましたが、公開に失敗しました。もう一度「保存して公開」を押してください。",
+                },
+          );
+          return;
         }
       }
       navigate("/mine");
     } catch (e) {
       if (isApiError(e) && e.status === 401) setNeedLogin(true);
-      else setError("保存に失敗しました");
+      else setError({ message: "保存に失敗しました" });
     } finally {
       setBusy(false);
     }
@@ -263,14 +297,14 @@ export function CreateQuiz() {
         </button>
       </p>
 
-      {error ? <p className="error">{error}</p> : null}
+      {error ? <ActionError failure={error} /> : null}
 
       <div className="btn-row">
-        <button onClick={() => save(false)} disabled={busy}>
-          下書き保存
-        </button>
         <button onClick={() => save(true)} disabled={busy}>
           保存して公開
+        </button>
+        <button className="secondary" onClick={() => save(false)} disabled={busy}>
+          下書き保存
         </button>
       </div>
     </div>
