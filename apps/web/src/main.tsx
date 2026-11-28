@@ -5,9 +5,10 @@ import { FatalScreen } from "./FatalScreen";
 import "./index.css";
 
 const root = createRoot(document.getElementById("root")!, {
-  // React 19 calls this once it has unmounted the whole tree over an error that no
-  // boundary caught, and the app has no boundary. It replaces the default handler,
-  // so reportError keeps the error on the console and in the window "error" event.
+  // The app has no error boundary, so every error thrown while rendering or in an
+  // effect reaches this handler, after React 19 has unmounted the whole tree. This
+  // handler replaces the default one, which calls reportError: that call is what
+  // puts the error on the console and in the window "error" event.
   onUncaughtError(error) {
     reportError(error);
     root.render(<FatalScreen />);

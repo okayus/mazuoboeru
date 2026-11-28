@@ -9,7 +9,7 @@ semantics:
 | `golden-path.spec.ts`            | session-cookie wiring, route→handler→D1→SPA round-trip, page-reload persistence, **cross-account** publish→challenge→**server grading** |
 | `authorization-boundary.spec.ts` | existence-hiding (a draft is 404, not 403, to non-authors and the public), 401 on author-only routes — i.e. Hono middleware mount order |
 | `security-headers.spec.ts`       | `app.use("*", securityHeaders)` riding every response (SPA shell, pure Worker route, API error)                                         |
-| `fatal.spec.ts`                  | `createRoot`'s `onUncaughtError` → `FatalScreen`: a render error (lazy chunk 404) leaves the reload screen, not a blank page            |
+| `fatal.spec.ts`                  | `createRoot`'s `onUncaughtError` → `FatalScreen`: a render error (lazy chunk gone) leaves the reload screen, not a blank page           |
 
 ## Run it
 

@@ -6,9 +6,9 @@ import { expect, test } from "@playwright/test";
 // import rejects, React rethrows it while rendering, and with no error boundary it
 // unmounts the whole tree.
 //
-// Both halves are staged at the network, so the spec needs no account and writes no
-// D1 row: a timeline whose quiz has a description, which makes the page ask for the
-// chunk, and a 404 for the chunk.
+// The spec stages both halves at the network: a timeline whose quiz has a
+// description, which makes the page ask for the chunk, and a chunk request pointed
+// at a file that does not exist. It needs no account and writes no D1 row.
 test("a render error leaves the reload screen, not a blank page", async ({ page }) => {
   await page.route("**/api/public/quizzes", (route) =>
     route.fulfill({
@@ -28,9 +28,10 @@ test("a render error leaves the reload screen, not a blank page", async ({ page 
       },
     }),
   );
-  // Vite names the chunk after its module.
+  // Vite names the chunk after its module. The Worker answers for the missing file
+  // as it does after a deploy.
   await page.route("**/assets/QuizMarkdownRenderer-*.js", (route) =>
-    route.fulfill({ status: 404 }),
+    route.continue({ url: new URL("/assets/gone.js", route.request().url()).href }),
   );
 
   const reported = page.waitForEvent("pageerror");

@@ -1,5 +1,5 @@
 // main.tsx renders this from onUncaughtError, in place of the app React unmounted.
-// It must not throw in its turn, hence no state, no fetch and no props.
+// This component must not throw in its turn, hence no state, no fetch and no props.
 export function FatalScreen() {
   return (
     <div className="app">
