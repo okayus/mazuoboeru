@@ -1,5 +1,6 @@
 import { and, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Bindings } from "../types";
+import { selectByIds } from "./bound-params";
 import { db } from "./client";
 import { type LoadedQuiz, loadQuizWithContent } from "./quiz-queries";
 import { question, quiz, quizTags, user } from "./schema";
@@ -20,7 +21,8 @@ export type TimelineItem = {
 // `withAllTagIds`, when given, keeps only quizzes authored-tagged with EVERY listed tag
 // (AND — tags are flat, ADR-0016). It is a grouped subquery so the statement binds one
 // param per selected tag: D1 caps bound params at 100 per statement, and an id list of
-// the matching quizzes would stop fitting as a tag gets popular.
+// the matching quizzes would stop fitting as a tag gets popular. The caller passes at
+// most MAX_TAGS_PER_QUIZ ids (routes/public.ts — a longer AND matches no quiz).
 export async function listPublishedQuizzes(
   env: Bindings,
   opts: { limit?: number; withAllTagIds?: string[] } = {},
@@ -57,13 +59,13 @@ export async function listPublishedQuizzes(
     .limit(limit);
 
   const ids = rows.map((r) => r.id);
-  const counts = ids.length
-    ? await d
-        .select({ quizId: question.quizId, n: count() })
-        .from(question)
-        .where(and(inArray(question.quizId, ids), eq(question.status, "active")))
-        .groupBy(question.quizId)
-    : [];
+  const counts = await selectByIds(ids, (part) =>
+    d
+      .select({ quizId: question.quizId, n: count() })
+      .from(question)
+      .where(and(inArray(question.quizId, part), eq(question.status, "active")))
+      .groupBy(question.quizId),
+  );
   const countByQuiz = new Map(counts.map((r) => [r.quizId, Number(r.n)]));
   const tagsByQuiz = await tagsForQuizzes(env, ids);
 

@@ -3,7 +3,8 @@ import type { GradedQuestion } from "../domain/grading";
 import { parseAcceptedAnswers } from "../domain/short-answer";
 import { newId } from "../lib/id";
 import type { Bindings } from "../types";
-import { db } from "./client";
+import { selectByIds } from "./bound-params";
+import { type DB, db } from "./client";
 import { answer, choice, question, quiz, reviewList } from "./schema";
 
 // Drill = re-answering Review List questions one at a time (CONTEXT.md Drill; ADR-0008).
@@ -20,8 +21,38 @@ export type DrillQuestion = {
   quizId: string;
   quizTitle: string;
   // mcq: the choices (no is_correct). short: empty — the client renders a text input.
-  choices: { id: string; text: string; position: number }[];
+  choices: DrillChoice[];
 };
+
+type DrillChoice = { id: string; text: string; position: number };
+
+// The choices of a pool's questions, grouped by question in author position order.
+// is_correct is never selected (ADR-0010). A pool has no size limit — the Review List
+// grows with use — so the id list is split per D1's bound-parameter cap (selectByIds).
+async function drillChoicesByQuestion(
+  d: DB,
+  questionIds: string[],
+): Promise<Map<string, DrillChoice[]>> {
+  const rows = await selectByIds(questionIds, (part) =>
+    d
+      .select({
+        id: choice.id,
+        questionId: choice.questionId,
+        text: choice.text,
+        position: choice.position,
+      })
+      .from(choice)
+      .where(inArray(choice.questionId, part)),
+  );
+  const byQuestion = new Map<string, DrillChoice[]>();
+  for (const r of rows) {
+    const arr = byQuestion.get(r.questionId) ?? [];
+    arr.push({ id: r.id, text: r.text, position: r.position });
+    byQuestion.set(r.questionId, arr);
+  }
+  for (const arr of byQuestion.values()) arr.sort((a, b) => a.position - b.position);
+  return byQuestion;
+}
 
 // The user's Review List as drillable questions, newest first, filtered to active (not
 // retired — ADR-0014) questions whose quiz is currently published & not deleted (orphaned
@@ -49,25 +80,10 @@ export async function loadDrillPool(env: Bindings, userId: string): Promise<Dril
     )
     .orderBy(desc(reviewList.createdAt));
 
-  const ids = rows.map((r) => r.questionId);
-  const choiceRows = ids.length
-    ? await d
-        .select({
-          id: choice.id,
-          questionId: choice.questionId,
-          text: choice.text,
-          position: choice.position,
-        })
-        .from(choice)
-        .where(inArray(choice.questionId, ids))
-    : [];
-  const byQuestion = new Map<string, { id: string; text: string; position: number }[]>();
-  for (const cr of choiceRows) {
-    const arr = byQuestion.get(cr.questionId) ?? [];
-    arr.push({ id: cr.id, text: cr.text, position: cr.position });
-    byQuestion.set(cr.questionId, arr);
-  }
-  for (const arr of byQuestion.values()) arr.sort((a, b) => a.position - b.position);
+  const byQuestion = await drillChoicesByQuestion(
+    d,
+    rows.map((r) => r.questionId),
+  );
 
   return rows.map((r) => ({
     questionId: r.questionId,
@@ -103,25 +119,10 @@ export async function loadQuizDrillPool(
     .where(and(eq(question.quizId, quizId), eq(question.status, "active")))
     .orderBy(asc(question.position));
 
-  const ids = rows.map((r) => r.questionId);
-  const choiceRows = ids.length
-    ? await d
-        .select({
-          id: choice.id,
-          questionId: choice.questionId,
-          text: choice.text,
-          position: choice.position,
-        })
-        .from(choice)
-        .where(inArray(choice.questionId, ids))
-    : [];
-  const byQuestion = new Map<string, { id: string; text: string; position: number }[]>();
-  for (const cr of choiceRows) {
-    const arr = byQuestion.get(cr.questionId) ?? [];
-    arr.push({ id: cr.id, text: cr.text, position: cr.position });
-    byQuestion.set(cr.questionId, arr);
-  }
-  for (const arr of byQuestion.values()) arr.sort((a, b) => a.position - b.position);
+  const byQuestion = await drillChoicesByQuestion(
+    d,
+    rows.map((r) => r.questionId),
+  );
 
   return {
     quizTitle: qz.title,
@@ -262,16 +263,19 @@ export async function userQuestionStats(
   questionIds: string[],
 ): Promise<Record<string, { correct: number; total: number }>> {
   const out: Record<string, { correct: number; total: number }> = {};
-  if (!questionIds.length) return out;
-  const rows = await db(env)
-    .select({
-      questionId: answer.questionId,
-      total: count(),
-      correct: sum(answer.isCorrect),
-    })
-    .from(answer)
-    .where(and(eq(answer.userId, userId), inArray(answer.questionId, questionIds)))
-    .groupBy(answer.questionId);
+  const d = db(env);
+  // Grouped by question, so splitting the id list never splits a group.
+  const rows = await selectByIds(questionIds, (part) =>
+    d
+      .select({
+        questionId: answer.questionId,
+        total: count(),
+        correct: sum(answer.isCorrect),
+      })
+      .from(answer)
+      .where(and(eq(answer.userId, userId), inArray(answer.questionId, part)))
+      .groupBy(answer.questionId),
+  );
   for (const r of rows) {
     out[r.questionId] = { correct: Number(r.correct ?? 0), total: Number(r.total) };
   }

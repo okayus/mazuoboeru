@@ -8,7 +8,7 @@ import {
   tagIdsByKeys,
   tagNameMap,
 } from "../db/tag-queries";
-import { normalizeTag } from "../domain/tag";
+import { MAX_TAGS_PER_QUIZ, normalizeTag } from "../domain/tag";
 import { apiError } from "../http/errors";
 import { publicQuizJson } from "../presenters/quiz";
 import { tagGraphJson } from "../presenters/tag-graph";
@@ -37,6 +37,10 @@ export const publicRouter = new Hono<Env>()
   // over ALL matching quizzes. One response shape on every branch (ADR-0011).
   .get("/quizzes", async (c) => {
     const keys = selectedTagKeys(c.req.queries("tags"));
+    // A quiz carries at most MAX_TAGS_PER_QUIZ tags, so an AND over more matches nothing.
+    // Answered here, before any query: the number of `tags=` in a URL is the caller's
+    // choice, and each one becomes a bound parameter below.
+    if (keys.length > MAX_TAGS_PER_QUIZ) return c.json({ quizzes: [], related: [] });
     const idByKey = await tagIdsByKeys(c.env, keys);
     // A selected tag nobody has authored matches nothing (not "show everything").
     if (keys.some((k) => !idByKey.has(k))) return c.json({ quizzes: [], related: [] });

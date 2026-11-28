@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import type { Bindings } from "../types";
+import { selectByIds } from "./bound-params";
 import { db } from "./client";
 import { question, quiz, reviewList } from "./schema";
 
@@ -37,11 +38,13 @@ export async function reviewListIdsAmong(
   userId: string,
   questionIds: string[],
 ): Promise<string[]> {
-  if (questionIds.length === 0) return [];
-  const rows = await db(env)
-    .select({ questionId: reviewList.questionId })
-    .from(reviewList)
-    .where(and(eq(reviewList.userId, userId), inArray(reviewList.questionId, questionIds)));
+  const d = db(env);
+  const rows = await selectByIds(questionIds, (part) =>
+    d
+      .select({ questionId: reviewList.questionId })
+      .from(reviewList)
+      .where(and(eq(reviewList.userId, userId), inArray(reviewList.questionId, part))),
+  );
   return rows.map((r) => r.questionId);
 }
 
