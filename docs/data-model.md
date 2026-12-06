@@ -155,7 +155,7 @@ user 1───* report          (通報)
 ## 集計（発見・ダッシュボード用）
 
 - 人気クイズ: 回答のあった distinct user 数など `answer`→question→quiz の集計（頻出ならキャッシュ／事前集計テーブル `quiz_stats` 化）。※旧「`favorite` 数」は Review List 化（設問単位・私的）で公開人気指標には使わない。Attempt 引退で「完了 Attempt のみ数える」は撤回（[ADR-0013](adr/0013-retire-attempt-unify-answers.md)・[ADR-0006](adr/0006-dashboard-aggregation-semantics.md) addendum）。
-- 本人の学習（私的ダッシュボード）: 全体／タグ別／**クイズ別**／設問別の正答率・ストリーク・活動量を、すべて単一の `answer` から導出（回答単位・活動量フレーム＝[ADR-0006](adr/0006-dashboard-aggregation-semantics.md)）。クイズ別・タグ別は answer→question→quiz の read 時 join で軸を導く（グルーピング行なし）。
+- 本人の学習（私的ダッシュボード）: 全体／タグ別／**クイズ別**／設問別の正答率・ストリーク・活動量を、すべて単一の `answer` から導出（回答単位・活動量フレーム＝[ADR-0006](adr/0006-dashboard-aggregation-semantics.md)）。クイズ別・タグ別は answer→question→quiz の read 時 join で軸を導く（グルーピング行なし）。`GET /api/dashboard` は（JST 暦日 × クイズ）ごとの正解数・回答数の事実表を 1 回返し、日別・タグ別・クイズ別・期間別はクライアントが導く（ADR-0006 追記 2026-12-06）。設問別は挑戦中の画面が別に読む。
 - いずれも **公開はクイズ単位の集計まで**。個人の成績・回答履歴は本人のみ。
 
 ## インデックス（目安）

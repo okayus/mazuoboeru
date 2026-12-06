@@ -10,7 +10,8 @@ export type Route =
   | { name: "mine" }
   | { name: "challenge"; quizId: string }
   | { name: "settings" }
-  | { name: "dashboard" }
+  // The dashboard's two views under its graph: the 年表 and the per-quiz list.
+  | { name: "dashboard"; view: "timeline" | "quizzes" }
   | { name: "reviewList" }
   | { name: "drill" };
 
@@ -21,7 +22,8 @@ function parse(hash: string): Route {
   if (path === "/create") return { name: "create" };
   if (path === "/mine") return { name: "mine" };
   if (path === "/settings") return { name: "settings" };
-  if (path === "/dashboard") return { name: "dashboard" };
+  if (path === "/dashboard") return { name: "dashboard", view: "timeline" };
+  if (path === "/dashboard/quizzes") return { name: "dashboard", view: "quizzes" };
   if (path === "/review-list") return { name: "reviewList" };
   if (path === "/drill") return { name: "drill" };
   const m = path.match(/^\/quiz\/(.+)$/);

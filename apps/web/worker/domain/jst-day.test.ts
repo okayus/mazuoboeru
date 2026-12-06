@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { jstDay, previousJstDayWindow } from "./jst-day";
+import { jstDay, jstDayDate, previousJstDayWindow } from "./jst-day";
 
 const utc = (s: string): number => Date.parse(s);
 
@@ -35,5 +35,13 @@ describe("previousJstDayWindow", () => {
     expect(w.endMs - w.startMs).toBe(24 * 60 * 60 * 1000);
     expect(jstDay(w.startMs)).toBe(jstDay(w.endMs - 1)); // whole window = one day index
     expect(jstDay(w.endMs)).toBe(jstDay(w.startMs) + 1); // endMs already belongs to the next
+  });
+});
+
+describe("jstDayDate", () => {
+  it("names the JST calendar date an instant falls on", () => {
+    expect(jstDayDate(jstDay(utc("2026-09-03T14:59:59Z")))).toBe("2026-09-03"); // 23:59:59 JST
+    expect(jstDayDate(jstDay(utc("2026-09-03T15:00:00Z")))).toBe("2026-09-04"); // 00:00 JST
+    expect(jstDayDate(jstDay(utc("2025-12-31T15:00:00Z")))).toBe("2026-01-01");
   });
 });

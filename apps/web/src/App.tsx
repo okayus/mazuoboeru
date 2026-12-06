@@ -69,7 +69,7 @@ function View({ route }: { route: Route }) {
     case "mine":
       return <MyQuizzes />;
     case "dashboard":
-      return <Dashboard />;
+      return <Dashboard view={route.view} />;
     case "reviewList":
       return <ReviewList />;
     case "drill":

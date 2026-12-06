@@ -6,25 +6,29 @@ import {
   quizTitlesByIds,
 } from "../db/dashboard-queries";
 import { tagNameMap } from "../db/tag-queries";
-import { bundleQuizAccuracy, bundleTagAccuracy, computeStreak } from "../domain/dashboard";
+import { computeStreak, tallyByDayAndQuiz } from "../domain/dashboard";
+import { jstDay, jstDayDate } from "../domain/jst-day";
 import type { Env } from "../types";
 
 // Private learning dashboard (session-only). Activity-framed, per-answer (ADR-0006); the numbers
 // are the caller's own — never public. One read of the single flat `answer` table (ADR-0013) feeds
-// every axis: overall / streak / per-tag / per-quiz. The former Attempt entity is gone, so there is
-// no "completed" distinction — every Answer counts (the source is now uniform).
+// everything: the overall accuracy and the streak are settled here, and the rest leaves as the
+// fact table the figures are drawn from — answers per (JST day, quiz) with the quizzes' titles
+// and authored tags (ADR-0006 追記 2026-12-06). The SPA derives the heatmap, the study graph,
+// the timeline and the per-quiz list from it, so choosing a tag or a period costs no request.
 export const dashboardRouter = new Hono<Env>()
   .use("*", requireAuth)
 
   .get("/", async (c) => {
     const user = requireUser(c);
+    const now = Date.now();
     const facts = await loadUserAnswerFacts(c.env, user.id);
 
     const total = facts.length;
     const correct = facts.filter((f) => f.isCorrect).length;
     const streak = computeStreak(
       facts.map((f) => f.answeredAt),
-      Date.now(),
+      now,
     );
     const quizIds = [...new Set(facts.map((f) => f.quizId))];
 
@@ -32,23 +36,28 @@ export const dashboardRouter = new Hono<Env>()
       authoredTagIdsByQuiz(c.env, quizIds),
       quizTitlesByIds(c.env, quizIds),
     ]);
+    const nameById = await tagNameMap(c.env, [...new Set([...tagIdsByQuiz.values()].flat())]);
 
-    const answerFacts = facts.map((f) => ({ isCorrect: f.isCorrect, quizId: f.quizId }));
-    const { byTagId, untagged } = bundleTagAccuracy(answerFacts, tagIdsByQuiz);
-    const nameById = await tagNameMap(c.env, [...byTagId.keys()]);
-    const tags = [...byTagId.entries()]
-      .map(([id, b]) => ({ name: nameById.get(id) ?? "?", correct: b.correct, total: b.total }))
-      .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+    // History reads don't filter on status / deleted_at: a quiz the user answered stays on
+    // their dashboard. Only a hard-deleted one has no title left (and no tags).
+    const quizzes = quizIds.map((id) => ({
+      id,
+      title: titleById.get(id) ?? "（削除済みのクイズ）",
+      tagIds: [...new Set(tagIdsByQuiz.get(id) ?? [])],
+    }));
+    const tags = [...new Set(quizzes.flatMap((q) => q.tagIds))].map((id) => ({
+      id,
+      name: nameById.get(id) ?? "?",
+    }));
 
-    // Per-quiz axis (ADR-0013): group answers by their quiz (question->quiz), most-answered first.
-    const quizzes = [...bundleQuizAccuracy(answerFacts).entries()]
-      .map(([quizId, b]) => ({
-        quizId,
-        quizTitle: titleById.get(quizId) ?? "（削除済みのクイズ）",
-        correct: b.correct,
-        total: b.total,
-      }))
-      .sort((a, b) => b.total - a.total || a.quizTitle.localeCompare(b.quizTitle));
-
-    return c.json({ overall: { correct, total }, streak, tags, untagged, quizzes });
+    return c.json({
+      // The server decides "today" (JST, ADR-0006): the heatmap's right edge, the timeline's
+      // right edge, and what 今月 / 今年 mean. The client never re-decides it from its own clock.
+      today: jstDayDate(jstDay(now)),
+      overall: { correct, total },
+      streak,
+      quizzes,
+      tags,
+      tallies: tallyByDayAndQuiz(facts),
+    });
   });

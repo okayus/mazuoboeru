@@ -39,7 +39,6 @@ export type TokenSummary = Ok<typeof client.api.tokens.$get>["tokens"][number];
 export type CreatedToken = Ok<typeof client.api.tokens.$post>["token"];
 
 export type Dashboard = Ok<typeof client.api.dashboard.$get>;
-export type TagAccuracy = Dashboard["tags"][number];
 
 export type ReviewListItem = Ok<(typeof client.api)["review-list"]["$get"]>["items"][number];
 
