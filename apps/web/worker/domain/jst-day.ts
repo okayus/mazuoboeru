@@ -11,6 +11,12 @@ export function jstDay(ms: number): number {
   return Math.floor((ms + JST_OFFSET_MS) / DAY_MS);
 }
 
+// JST calendar-day index → its calendar date ("YYYY-MM-DD"): day*DAY_MS is 00:00 UTC of
+// the calendar date that JST day carries.
+export function jstDayDate(day: number): string {
+  return new Date(day * DAY_MS).toISOString().slice(0, 10);
+}
+
 // The epoch-ms window [startMs, endMs) and calendar date ("YYYY-MM-DD") of the JST
 // day that finished most recently before `nowMs` — for the 00:15 JST daily tick
 // that's the whole previous day, so a 23:59 answer is never lost to the digest.
@@ -24,7 +30,6 @@ export function previousJstDayWindow(nowMs: number): {
   return {
     startMs,
     endMs: startMs + DAY_MS,
-    // day*DAY_MS is 00:00 UTC of the calendar date that JST day carries.
-    date: new Date(day * DAY_MS).toISOString().slice(0, 10),
+    date: jstDayDate(day),
   };
 }

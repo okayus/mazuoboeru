@@ -45,6 +45,9 @@
   - **#115（main `c929c81`）S1・S2**: マイクイズの「公開する」「削除」、設定の PAT「失効」、作成画面の「保存して公開」は `window.confirm` で確かめてから実行する。作成画面は「保存して公開」が主ボタン。公開ゲートが 422 を返したら作成画面に留まり、サーバの理由を設問番号つきで出す（`src/lib/publish-errors.ts`）。保存済みの下書きの id を持ち、やり直しは PATCH でその下書きを更新する（前は POST し直して下書きが増えた）。
   - **検証**: #112 はローカルの D1 に 1 作者 102 クイズ・設問 100 問のクイズ・復習リスト 130 問・102 クイズへの回答を入れ、修正前は `GET /api/drill`・`/api/quizzes/mine`・`/api/dashboard`・`/api/drill/quiz/:id`・`tags=` 101 個・新しいタグ 30 個の `PUT tags` が 500、修正後はすべて 200（件数・選択肢の順・分割をまたぐ集計が一致）。設問 100 問 × 選択肢 20 個の作成・下書きの全置換・公開後編集（更新 60・追加 10・retire 40）も 200。回帰テスト `worker/db/statement-cap.test.ts` は、届いた文を記録する D1 binding に各 query 関数を走らせ、100 個を超える文が無いことを見る（修正前の queries では 12 件すべて落ちる）。#113〜#115 は実ブラウザ（Chromium）で確かめた: `API Gateway`・`AWS` を編集せず保存して 2 タグのまま／区切れない 140〜160 字の URL を入れた 8 画面の文書幅が 390px 幅で 1131〜1852px → 390px／確認をキャンセルすると書き込み 0 件、正解なしの公開は作成画面に留まり、直してやり直すと公開済み 1 件だけが残る。4 本とも `pnpm run ci` と `pnpm e2e` 7/7 が緑（merge 後の main の unit は web 195・cli 68・core 20）。本番確認は §「いま本番で動いているもの」の行。
   - **残り**: 本番で B1 が起きていたか（持ち主の復習リストが 100 問以上だったか）は、ログインが要るので確かめていない。持ち主が `#/drill` を開けば分かる。
+- **学習ダッシュボードを 3 つの図へ組み替え（2026-12-06 実装・PR #117・本番反映は未確認）**: 持ち主の依頼「kokemusu のヒートマップ・タググラフ・タイムラインと同じに」。概況カードの下を、**毎日の回答**（ヒートマップ。直近 1 年・濃さ＝回答数・色相＝正解と不正解の多い側）→ **タグのつながり**（学習グラフ。今月／今年／全期間。ノードを押してタグを選ぶ）→ **年表**（`#/dashboard`）／**クイズ別**（`#/dashboard/quizzes`）に組み替えた。持ち主の決定は 3 点＝量の単位は学習日数（[CONTEXT.md](../CONTEXT.md) Study Day）・画面は組み替える・マスの色は正誤で変える。正答率は回答単位のまま。`GET /api/dashboard` は（JST 暦日 × クイズ）の事実表を 1 回返し、図はクライアントの純関数（`apps/web/src/lib/study*.ts`）が導くので、期間・タグの選択・深掘りで往復しない（[ADR-0006](adr/0006-dashboard-aggregation-semantics.md) 追記 2026-12-06）。「タグなし」の行は無くした（タグの無いクイズはヒートマップとクイズ別に出る）。migration なし。
+  - **検証**: `pnpm run ci`（web 327 テスト。図のマークアップは `renderToStaticMarkup` で固定）、`pnpm e2e` 7 件。ローカルの e2e DB に合成データ（11 タグ・1 年分）と本番 backup の形（129 タグ・624 辺・1126 回答）を入れ、1280px と 390px で目視（横はみ出し 0・console エラー 0・画面の数値を別経路の集計と突き合わせて一致）。
+  - **残り**: 本番での目視。全期間のグラフは 129 タグだと団子になる（kokemusu と同じ描き方で、石の多い kokemusu でも同じになる）。直すなら `#/tags` の公開グラフと同じ手（ラベルを上位 40 個に間引く・線を薄くする）を移す。E-6 の V1 は一部だけ済み（正答率の低い順への並べ替えが残る）。
 - **本番**: https://mazuoboeru.shiraoka.workers.dev
 
 ---
@@ -73,7 +76,7 @@
 | **PAT 経由のクイズ作成（量産導線・B3）** | ✅ **本番実証** | `mzo create` が本番 D1 に draft 生成→作者 API で round-trip 一致（status=draft）→public GET 404（非公開）→soft-delete 動作（#38・実 PAT）。CSRF は Bearer exempt で PAT は Origin 不要 |
 | **作成者ゲート（allowlist・ドッグフーディング）** | ✅ **稼働（ゲート ON）** | #41 merge＋Workers Builds success（main `394b06a`）。`ALLOWED_CREATORS` secret 投入済み→**作者がブラウザでクイズ作成成功**（許可側は通る）。非許可は `403 not_allowed_creator`（観測には第2アカウント要）。`wrangler secret delete ALLOWED_CREATORS` で開放に戻せる。一般公開時は外して投稿 per-user レート制限へ |
 | **タグ＋タクソノミ（#44/#45・Phase 2）→ フラットタグ（#84）→ タグ探索グラフ（#86）** | ✅ **稼働（フラットタグ＋Related Tags＋タグ探索グラフ `#/tags`）** | 公開3クイズにタグ（Docker ／ Docker,security ／ HTTP,Protocol,Web）。**最初の上位下位エッジ `HTTP ⊂ Protocol` をホスト側 wrangler で投入・実機確認**: `?tag=Protocol`→related.narrower=['HTTP']、`?tag=HTTP`→related.broader=['Protocol']（ドリルチップ動作）。エッジは運用者 curate（DB/CLI）。WB success＝0003/0004 適用（[ADR-0007](adr/0007-tag-subsumption-taxonomy.md)）。→ **2026-08-21 タクソノミ撤回（[ADR-0016](adr/0016-flat-tags-related-tags-derived-from-quizzes.md)・引退 PR #84＝main `b76a22d`・本番反映済み）**: `tag_edge` は DROP（migration 0012）、絞り込みは `?tags=a&tags=b` の AND 完全一致、`related` は Related Tags（共起・件数）の配列。WB success＝0012 適用・remote で `tag_edge` 消滅・行数全保全・`?tags=HTTP&tags=rest`→3 で AND を実機確認。→ **2026-08-21 タグ探索グラフ `#/tags`（#86＝main `458f240`・本番反映済み）**: `GET /api/public/tag-graph` 200 JSON（タグ 134・公開クイズ 69・364 行）、SPA `index-DuQBdeGt.js` 配信、d3-force＋React SVG で描画・AND 絞り込み・自動フィット |
-| **学習ダッシュボード（#46・Phase 2）** | ✅ **稼働** | `GET /api/dashboard`（session 限定・未認証 **401** 実機確認）。全体／実効タグ別正答率＋ストリーク。私的・per-answer・活動量（[ADR-0006](adr/0006-dashboard-aggregation-semantics.md)） |
+| **学習ダッシュボード（#46・Phase 2）** | ✅ **稼働** | `GET /api/dashboard`（session 限定・未認証 **401** 実機確認）。全体／実効タグ別正答率＋ストリーク。私的・per-answer・活動量（[ADR-0006](adr/0006-dashboard-aggregation-semantics.md)）。→ PR #117（2026-12-06・本番反映は未確認）で、応答を日 × クイズの事実表に変え、画面を 3 つの図（ヒートマップ・学習グラフ・年表）＋クイズ別に組み替え |
 | **Review List（#55・Phase 3 Slice 1。旧 Favorite を置換）** | ✅ **稼働（2026-06-19 実機確認）** | `GET /api/review-list` **401**（session 限定）。本番 D1 に `review_list` 実在・`favorite` は `0006` で DROP 済み（お試しデータ破棄・[ADR-0008](adr/0008-review-list-manual-pool.md)）。旧 `/api/favorites` は撤去＝SPA フォールバック 200。設問単位の手動プール（Drill/算入は #58 Slice 2 で実装済み） |
 | **Drill（#58・Phase 3 Slice 2）** | ✅ **稼働（2026-06-19 実機確認）** | `GET /api/drill` **401**・`POST /api/drill/answers` は Origin 無し **403**／Origin 付き未ログイン **401**（session 限定・CSRF 結線）。復習リストを1問ずつ→サーバ採点（純関数 `gradeQuestion` を Attempt と共有）→即時フィードバック→「覚えた＝外す／まだ＝残す」。**Attempt を作らずステートレス・追記専用**（`review_answer`）。WB success＝`0007` 自動適用。ストリーク・活動量・全体/タグ別/設問別 正答率へ一律算入（[ADR-0006](adr/0006-dashboard-aggregation-semantics.md)・[ADR-0008](adr/0008-review-list-manual-pool.md)） |
 | **挑戦フロー再設計（#48・Phase 2）** | ✅ **稼働** | 1画面1問＋設問別の本人正答率（私的）。**e2e 6/6 緑**で再設計 golden-path をコンテナ内 Chromium 実機通過 |
@@ -213,7 +216,7 @@
 
 | ID | 改善点 | 根拠 | 方向 | 規模 |
 | --- | --- | --- | --- | --- |
-| V1 | ダッシュボードを、苦手が分かる形にする | 31 クイズ・85 タグに回答した状態で、カード 117 枚・10.9 画面。タグ別もクイズ別も、回答数の多い順に 1 行 1 カードで並ぶ | 表にして、正答率の低い順へ並べ替えられるようにする。比率の棒。苦手なタグから該当クイズへのリンク。日ごとの回答数 | 中 |
+| V1 | ダッシュボードを、苦手が分かる形にする | 31 クイズ・85 タグに回答した状態で、カード 117 枚・10.9 画面。タグ別もクイズ別も、回答数の多い順に 1 行 1 カードで並ぶ | 表にして、正答率の低い順へ並べ替えられるようにする。比率の棒。苦手なタグから該当クイズへのリンク。日ごとの回答数。→ **一部 #117**: 1 行 1 カードをやめ、日ごとの回答数（ヒートマップ）、タグごとの期間と正答率（年表）、タグと日で絞れるクイズ別にした。残り＝正答率の低い順への並べ替え。年表は 1 タグ 1 行なので、タグが多いと長いまま | 中 |
 | V2 | my hot list を畳む | 130 問で 30.4 画面（390px 幅では 45.8 画面）。フラットで、出典クイズごとのまとまりも絞り込みも無い。「外す」は取り消せない〔コード〕 | 出典クイズで畳む。タグで絞る。設問文は冒頭だけにする。外した直後に「元に戻す」を出す | 中 |
 | V3 | マイクイズを 1 行 1 件にする | 90 件で 25.5 画面。全カードにタグ編集欄が開いている。設問数・公開日・検索が無い | 一覧は題名・状態・設問数・公開日にする。タグ編集は開いたときだけ出す | 中 |
 
@@ -251,7 +254,7 @@
 
 ### Phase 2 — 発見と振り返り
 - ✅ **タグ＋上位下位タクソノミ（#44/#45・本番）**: タグ付け・タグ絞り込み（広いタグで下位も一致）・ドリルチップ。`tag`/`quiz_tags`/`tag_edge` 実装。**3クイズにタグ付与済み・最初のエッジ `HTTP ⊂ Protocol` 投入済み**（related を実機確認）。→ **2026-08-21 撤回・本番反映済み（#84＝main `b76a22d`）**: タクソノミ（`tag_edge`・実効タグ・下位一致・広い/絞り込むチップ）は [ADR-0016](adr/0016-flat-tags-related-tags-derived-from-quizzes.md) で引退。タグはフラット、関連は Related Tags（公開クイズの共起）＝`?tags=` AND 絞り込み＋件数付きチップ。**タグ探索グラフ `#/tags` は 2026-08-21 実装・本番反映済み（#86＝main `458f240`）**。**残: 人気/ランキング・作者ページ**。
-- ✅ **学習ダッシュボード（#46・本番）**: 全体・タグ別正答率（authored＝2026-08-21 に実効タグから改訂・ADR-0016）・ストリーク（私的・per-answer＝[ADR-0006](adr/0006-dashboard-aggregation-semantics.md)）。
+- ✅ **学習ダッシュボード（#46・本番）**: 全体・タグ別正答率（authored＝2026-08-21 に実効タグから改訂・ADR-0016）・ストリーク（私的・per-answer＝[ADR-0006](adr/0006-dashboard-aggregation-semantics.md)）。→ 2026-12-06 の #117 で 3 つの図（ヒートマップ・学習グラフ・年表）＋クイズ別へ組み替え。
 - ✅ **お気に入り／挑戦フロー再設計（#47/#48・本番）**: Favorite「my hot」＋ 1画面1問・設問別の本人正答率。
 - 追加設問形式 **`boolean` → `short` → `cloze`** の順（`short` で正規化方針＋`question.answer` 列が要る）。
 - Passkey 追加導線（**`credential` 未実装**、`@simplewebauthn/server`）。

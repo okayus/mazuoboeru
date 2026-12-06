@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type AnswerFact, bundleQuizAccuracy, bundleTagAccuracy, computeStreak } from "./dashboard";
+import { type AnswerFact, computeStreak, tallyByDayAndQuiz } from "./dashboard";
 
 // ms at ~12:00 JST on JST-day index `d` (3:00 UTC), safely inside that day.
 const dayMs = (d: number) => d * 86_400_000 + 3 * 3_600_000;
@@ -40,47 +40,68 @@ describe("computeStreak", () => {
   });
 });
 
-describe("bundleTagAccuracy", () => {
-  const tagIdsByQuiz = new Map<string, string[]>([
-    ["qJs", ["js", "web"]],
-    ["qNone", []],
-  ]);
-  const answers: AnswerFact[] = [
-    { isCorrect: true, quizId: "qJs" },
-    { isCorrect: false, quizId: "qJs" },
-    { isCorrect: true, quizId: "qNone" },
-  ];
-
-  it("counts an answer toward every authored tag of its quiz and nothing else (tags are flat — ADR-0016)", () => {
-    const { byTagId, untagged } = bundleTagAccuracy(answers, tagIdsByQuiz);
-    expect(byTagId.get("js")).toEqual({ correct: 1, total: 2 });
-    expect(byTagId.get("web")).toEqual({ correct: 1, total: 2 });
-    expect(byTagId.size).toBe(2);
-    expect(untagged).toEqual({ correct: 1, total: 1 });
+describe("tallyByDayAndQuiz", () => {
+  // 2026-09-03 12:00 JST and the minutes around the JST midnight that follows it.
+  const noon = Date.parse("2026-09-03T03:00:00Z");
+  const beforeMidnight = Date.parse("2026-09-03T14:59:59Z"); // 09-03 23:59:59 JST
+  const midnight = Date.parse("2026-09-03T15:00:00Z"); // 09-04 00:00 JST
+  const fact = (answeredAt: number, quizId: string, isCorrect: boolean): AnswerFact => ({
+    answeredAt,
+    quizId,
+    isCorrect,
   });
 
-  it("puts answers on untagged quizzes into the untagged bucket only", () => {
-    const { byTagId, untagged } = bundleTagAccuracy(
-      [{ isCorrect: false, quizId: "qNone" }],
-      tagIdsByQuiz,
-    );
-    expect(byTagId.size).toBe(0);
-    expect(untagged).toEqual({ correct: 0, total: 1 });
-  });
-});
-
-describe("bundleQuizAccuracy", () => {
-  it("groups answers by quiz; each answer counts toward exactly one quiz", () => {
-    const byQuiz = bundleQuizAccuracy([
-      { isCorrect: true, quizId: "qA" },
-      { isCorrect: false, quizId: "qA" },
-      { isCorrect: true, quizId: "qB" },
-    ]);
-    expect(byQuiz.get("qA")).toEqual({ correct: 1, total: 2 });
-    expect(byQuiz.get("qB")).toEqual({ correct: 1, total: 1 });
-    expect(byQuiz.size).toBe(2);
-  });
   it("is empty with no answers", () => {
-    expect(bundleQuizAccuracy([]).size).toBe(0);
+    expect(tallyByDayAndQuiz([])).toEqual([]);
+  });
+
+  it("buckets answers by JST calendar day and quiz — re-answers included (activity-framed)", () => {
+    expect(
+      tallyByDayAndQuiz([
+        fact(noon, "qA", true),
+        fact(noon, "qA", false),
+        fact(beforeMidnight, "qA", true),
+        fact(noon, "qB", false),
+      ]),
+    ).toEqual([
+      { day: "2026-09-03", quizId: "qA", correct: 2, total: 3 },
+      { day: "2026-09-03", quizId: "qB", correct: 0, total: 1 },
+    ]);
+  });
+
+  it("cuts the day at JST midnight, not UTC", () => {
+    expect(
+      tallyByDayAndQuiz([fact(beforeMidnight, "qA", true), fact(midnight, "qA", true)]),
+    ).toEqual([
+      { day: "2026-09-03", quizId: "qA", correct: 1, total: 1 },
+      { day: "2026-09-04", quizId: "qA", correct: 1, total: 1 },
+    ]);
+  });
+
+  it("orders by day, then quiz id, whatever order the answers arrive in", () => {
+    const rows = tallyByDayAndQuiz([
+      fact(midnight, "qB", true),
+      fact(noon, "qB", true),
+      fact(midnight, "qA", false),
+      fact(noon, "qA", true),
+    ]);
+    expect(rows.map((r) => `${r.day} ${r.quizId}`)).toEqual([
+      "2026-09-03 qA",
+      "2026-09-03 qB",
+      "2026-09-04 qA",
+      "2026-09-04 qB",
+    ]);
+  });
+
+  it("sums to the overall answer count: each answer is in exactly one row", () => {
+    const answers = [
+      fact(noon, "qA", true),
+      fact(noon, "qB", false),
+      fact(midnight, "qA", false),
+      fact(midnight, "qA", true),
+    ];
+    const rows = tallyByDayAndQuiz(answers);
+    expect(rows.reduce((n, r) => n + r.total, 0)).toBe(answers.length);
+    expect(rows.reduce((n, r) => n + r.correct, 0)).toBe(2);
   });
 });

@@ -1,7 +1,7 @@
 // Private learning-dashboard metrics — pure, per-answer, activity-framed (ADR-0006).
 // All counts are over the user's own `answer` rows (re-attempts included). No I/O.
 
-import { jstDay } from "./jst-day";
+import { jstDay, jstDayDate } from "./jst-day";
 
 // Consecutive JST days with >=1 answer. `current` is the run ending at the most recent
 // active day, alive only if that day is today or yesterday (grace until end of today);
@@ -35,51 +35,35 @@ export function computeStreak(
   return { current, longest };
 }
 
-export type AnswerFact = { isCorrect: boolean; quizId: string };
-export type TagBucket = { correct: number; total: number };
+// One graded answer as the dashboard reads it: correctness, when, and the quiz it belongs to.
+export type AnswerFact = { isCorrect: boolean; answeredAt: number; quizId: string };
 
-// Bundle answers by the AUTHORED tags of their quiz (ADR-0006 as amended by ADR-0016:
-// tags are flat, nothing rolls up). An answer counts toward every tag of its quiz, so
-// per-tag totals can exceed the overall answer count by design. Answers whose quiz has no
-// tags go to the untagged bucket. Keyed by tag id (the caller resolves display names).
-export function bundleTagAccuracy(
-  answers: AnswerFact[],
-  tagIdsByQuiz: Map<string, string[]>,
-): { byTagId: Map<string, TagBucket>; untagged: TagBucket } {
-  const byTagId = new Map<string, TagBucket>();
-  const untagged: TagBucket = { correct: 0, total: 0 };
+// The answers of one quiz on one JST calendar day ("YYYY-MM-DD").
+export type DayQuizTally = { day: string; quizId: string; correct: number; total: number };
 
-  const add = (b: TagBucket, correct: boolean) => {
-    b.total++;
-    if (correct) b.correct++;
-  };
-
+// The dashboard's one fact table (ADR-0006 追記 2026-12-06): the user's answers bucketed by
+// (JST day, quiz). Every figure is derived from these rows plus the quiz → tags map — the
+// heatmap's cells (answers per day), the Study Days of a tag (the days one of its quizzes
+// was answered), and the per-tag / per-quiz accuracy. An answer still counts toward every
+// authored tag of its quiz (ADR-0016), now at the read: the SPA folds the rows by tag
+// (src/lib/study-*.ts). Ascending by day, then quiz id, so the same answers give the same wire.
+export function tallyByDayAndQuiz(answers: AnswerFact[]): DayQuizTally[] {
+  const byDay = new Map<number, Map<string, { correct: number; total: number }>>();
   for (const a of answers) {
-    const tags = [...new Set(tagIdsByQuiz.get(a.quizId) ?? [])];
-    if (tags.length === 0) {
-      add(untagged, a.isCorrect);
-    } else {
-      for (const tid of tags) {
-        const b = byTagId.get(tid) ?? { correct: 0, total: 0 };
-        add(b, a.isCorrect);
-        byTagId.set(tid, b);
-      }
-    }
+    const day = jstDay(a.answeredAt);
+    const byQuiz = byDay.get(day) ?? new Map<string, { correct: number; total: number }>();
+    const tally = byQuiz.get(a.quizId) ?? { correct: 0, total: 0 };
+    tally.total++;
+    if (a.isCorrect) tally.correct++;
+    byQuiz.set(a.quizId, tally);
+    byDay.set(day, byQuiz);
   }
-  return { byTagId, untagged };
-}
-
-// Bundle answers by their quiz — the per-quiz dashboard axis (ADR-0013). Unlike tags,
-// each answer counts toward exactly ONE quiz (its question's quiz), so the per-quiz totals sum to
-// the overall answer count. Keyed by quizId (the caller resolves titles). Reuses TagBucket as the
-// plain {correct,total} counter.
-export function bundleQuizAccuracy(answers: AnswerFact[]): Map<string, TagBucket> {
-  const byQuiz = new Map<string, TagBucket>();
-  for (const a of answers) {
-    const b = byQuiz.get(a.quizId) ?? { correct: 0, total: 0 };
-    b.total++;
-    if (a.isCorrect) b.correct++;
-    byQuiz.set(a.quizId, b);
-  }
-  return byQuiz;
+  return [...byDay.entries()]
+    .sort(([x], [y]) => x - y)
+    .flatMap(([day, byQuiz]) => {
+      const date = jstDayDate(day);
+      return [...byQuiz.entries()]
+        .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
+        .map(([quizId, tally]) => ({ day: date, quizId, ...tally }));
+    });
 }

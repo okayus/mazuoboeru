@@ -545,3 +545,795 @@ details.explanation summary {
   cursor: pointer;
   font-weight: 600;
 }
+
+/* ---- Learning dashboard (#/dashboard): the heatmap, the study graph, the 年表 ----
+   Ported from kokemusu's 総草 / 石のつながり / 石の年表 (its styles.css). The figures keep a
+   palette of their own — one green ramp for magnitude plus two hues for the heatmap's
+   正解 / 不正解 lean — so the accent stays for controls and --ok / --bad stay reserved for
+   status. The values are kokemusu's light steps (OKLCH L matched per step across the three
+   hues, so 濃さ ＝ 回答数 holds whatever the hue). Checked with dataviz validate_palette on
+   the card's #fff (2026-12-06): monotone L, adjacent ΔL ≥ .06 and single hue pass for each
+   ramp; the lightest step's 1.6:1 against the surface is a sequential ramp's receding light
+   end. Two hues at one lightness do not clear the categorical gates, so the lean is carried
+   by words too: the cells' names and tooltips, the caption's 正答率, the legend. */
+.dash {
+  --moss: #3d6b4f;
+  --moss-0: #e6eadd;
+  --moss-1: #b9d2b4;
+  --moss-2: #8bb694;
+  --moss-3: #598c68;
+  --moss-4: #2f5c42;
+  --right-1: #73d9ff;
+  --right-2: #4fb8dd;
+  --right-3: #0d8baf;
+  --right-4: #005a73;
+  --wrong-1: #ffb787;
+  --wrong-2: #e3945c;
+  --wrong-3: #b4692f;
+  --wrong-4: #7c3d00;
+}
+
+/* Out of sight, still read by screen readers (the graph's period legend). */
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+.dash .card h3 {
+  margin: 0 0 8px;
+  font-size: 1rem;
+}
+
+/* -- 見かた（年表 / クイズ別）: links with an underline on the current one — a nav, not a
+   tab widget, since each view is a URL of its own. 40px tall for the thumb. */
+.dash-views {
+  display: flex;
+  gap: 4px;
+  margin: 0 0 12px;
+  border-bottom: 1px solid var(--line);
+  /* 導線の着地点（Dashboard の travelToQuizzes）。画面の上端に貼り付かせない。 */
+  scroll-margin-top: 8px;
+}
+
+.dash-views a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 12px;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.dash-views a:hover {
+  color: var(--fg);
+}
+
+.dash-views a[aria-current="page"] {
+  color: var(--fg);
+  font-weight: 600;
+  border-bottom-color: var(--moss);
+}
+
+.dash-views a:focus-visible {
+  outline: 3px solid var(--moss);
+  outline-offset: -3px;
+}
+
+/* -- 毎日の回答（ヒートマップ） -- */
+
+.heatmap {
+  margin: 0;
+  min-width: 0;
+}
+
+.heatmap-caption {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  font-size: 0.85rem;
+  margin-block-end: 0.35rem;
+}
+
+/* 計 N 回答 と 正答率 x%（狭ければ折り返す）。 */
+.heatmap-totals {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0 0.6rem;
+  color: var(--muted);
+}
+
+/* 53 週はカードより広い: 中身は固定サイズのまま横スクロール（右端 = 今日）。 */
+.heatmap-scroll {
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.heatmap-scroll svg {
+  display: block;
+}
+
+.heatmap-axis {
+  fill: var(--muted);
+  font-size: 9px;
+}
+
+/* マスはボタン: タップでその日のクイズ別へ。 */
+.heatmap-cell {
+  cursor: pointer;
+  transition: fill 0.4s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .heatmap-cell {
+    transition: none;
+  }
+}
+
+.heatmap-cell.l0 {
+  fill: var(--moss-0);
+}
+.heatmap-cell.l1 {
+  fill: var(--moss-1);
+}
+.heatmap-cell.l2 {
+  fill: var(--moss-2);
+}
+.heatmap-cell.l3 {
+  fill: var(--moss-3);
+}
+.heatmap-cell.l4 {
+  fill: var(--moss-4);
+}
+
+/* 色相は正誤の多い側: 正解 > 不正解 は青緑、不正解 > 正解 は赤茶。同数と 0 件は緑のまま。 */
+.heatmap-cell.right.l1 {
+  fill: var(--right-1);
+}
+.heatmap-cell.right.l2 {
+  fill: var(--right-2);
+}
+.heatmap-cell.right.l3 {
+  fill: var(--right-3);
+}
+.heatmap-cell.right.l4 {
+  fill: var(--right-4);
+}
+.heatmap-cell.wrong.l1 {
+  fill: var(--wrong-1);
+}
+.heatmap-cell.wrong.l2 {
+  fill: var(--wrong-2);
+}
+.heatmap-cell.wrong.l3 {
+  fill: var(--wrong-3);
+}
+.heatmap-cell.wrong.l4 {
+  fill: var(--wrong-4);
+}
+
+/* 今日のマスは常に見つけられるように縁取る。hover / focus の応答が後勝ち。 */
+.heatmap-cell.today {
+  stroke: var(--muted);
+}
+
+.heatmap-cell:hover,
+.heatmap-cell:focus-visible {
+  stroke: var(--fg);
+}
+
+/* 11px のマスに合わせた細い輪（svg 側の余白 RING に収まる）。solid は Chromium が SVG 図形の
+   外周をずらして描くので、図形に沿って描かれる auto にする。 */
+.heatmap-cell:focus-visible {
+  outline: 2px auto var(--moss);
+  outline-offset: 2px;
+}
+
+.heatmap-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  font-size: 0.7rem;
+  color: var(--muted);
+  margin-block-start: 0.35rem;
+}
+
+.heatmap-legend i {
+  inline-size: 10px;
+  block-size: 10px;
+  border-radius: 2px;
+}
+
+.heatmap-legend .l0 {
+  background: var(--moss-0);
+}
+.heatmap-legend .l1 {
+  background: var(--moss-1);
+}
+.heatmap-legend .l2 {
+  background: var(--moss-2);
+}
+.heatmap-legend .l3 {
+  background: var(--moss-3);
+}
+.heatmap-legend .l4 {
+  background: var(--moss-4);
+}
+
+/* 2 色相の見本は 1 つずつ（段 3）。「多」から少し離す。 */
+.heatmap-legend-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-inline-start: 0.5rem;
+}
+
+.heatmap-legend .right {
+  background: var(--right-3);
+}
+.heatmap-legend .wrong {
+  background: var(--wrong-3);
+}
+
+/* -- 年表（タグごとの棒） -- */
+
+.tl-head {
+  display: flex;
+  /* 狭い画面では、フォーカスの操作が見出しの下に落ちる。 */
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+}
+
+.tl-head h3 {
+  white-space: nowrap;
+}
+
+.tl-focus {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin: 0;
+}
+
+/* 図の中の小さな操作は、全域の button（accent の塗り）ではなく静かな輪郭にする。 */
+.tl-focus button,
+.tl-add,
+.tl-remove,
+.tl-picker button,
+.dash-filter-clear {
+  background: #fff;
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+
+.tl-focus button {
+  min-height: 32px;
+  padding: 0.15rem 0.75rem;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+/* 行 = [タグのチップ ＋ 時代の文字 | 棒 | 正答率]。subgrid で全行の列を揃える。行間は行が自分で
+   取る（.tl-rowhead の padding-block）— 外の row-gap は 0 にして、縦線（.tl-gridline）が行から
+   行へ途切れず通る。 */
+.tl-grid {
+  display: grid;
+  grid-template-columns: fit-content(11rem) 1fr auto;
+  column-gap: 0.75rem;
+  align-items: center;
+  margin-block-start: 0.5rem;
+}
+
+.tl-axis {
+  grid-column: 2;
+  inline-size: 100%;
+  block-size: 14px;
+  display: block;
+  overflow: visible;
+}
+
+.tl-axis text {
+  fill: var(--muted);
+  font-size: 9px;
+}
+
+/* 3 列目の見出し。軸のラベルと同じ大きさ。 */
+.tl-acc-head {
+  grid-column: 3;
+  font-size: 9px;
+  line-height: 14px;
+  color: var(--muted);
+  text-align: end;
+  white-space: nowrap;
+}
+
+.tl-rows {
+  display: contents;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.tl-row {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  /* 車線は行の高さいっぱい（縦線のため）。棒はチップの行の高さに乗る（BAR_CY）。 */
+  align-items: stretch;
+}
+
+/* タグの列のセル = チップの行 ＋ 時代の文字。grid の 1 列なので列の幅は「チップの行」と「文字」の
+   広い方（flex に置くと max-content が和になり、列を 11rem まで押し広げる）。 */
+.tl-rowhead {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  /* 行間。lib/study-timeline.ts の ROW_PAD と同じ値 — 棒はこの余白 ＋ チップの半分（14px）に乗る。 */
+  padding-block: 4px;
+}
+
+.tl-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+/* 時代の文字: チップの下。タグの列はこの幅まで広がる。 */
+.tl-era {
+  font-size: 0.75rem;
+  line-height: 1.2;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 年表とクイズ別の絞り込みのチップ。見た目は .tag（アプリのタグ）、高さは棒の位置の基準
+   （lib/study-timeline.ts の CHIP_H）。 */
+.tl-chip {
+  min-height: 28px;
+  white-space: nowrap;
+}
+
+.tl-chip:focus-visible,
+.tl-add:focus-visible,
+.tl-remove:focus-visible {
+  outline: 3px solid var(--moss);
+  outline-offset: 1px;
+}
+
+.tl-add,
+.tl-remove {
+  min-height: 28px;
+  min-width: 28px;
+  padding: 0 0.4rem;
+  font-size: 0.8rem;
+  border-radius: 999px;
+}
+
+.tl-picker {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.tl-picker input {
+  min-height: 28px;
+  /* 入力欄が譲る: 「足す」を 1 行に保つ。 */
+  inline-size: 9rem;
+  min-inline-size: 0;
+  flex: 1 1 auto;
+  padding: 0.1rem 0.5rem;
+  font-size: 0.8rem;
+}
+
+.tl-picker button {
+  min-height: 28px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 0 0.6rem;
+  font-size: 0.8rem;
+}
+
+.tl-pick-error {
+  font-size: 0.75rem;
+  color: var(--bad);
+}
+
+/* 車線 = 棒の SVG ＋ その時代の上に重ねた透明な当たり判定の button ＋ 吹き出し（popover）。
+   吹き出しは車線の子孫なので、マウスが button から吹き出しへ渡っても「離れた」にならない。 */
+.tl-lane {
+  position: relative;
+  display: block;
+  align-self: stretch;
+}
+
+/* 行の高さいっぱいの SVG。棒と糸は BAR_CY（上から 18px）、縦線は上下いっぱい。絶対配置:
+   フローに置くと行の高さを決める段階で 100% が解けず、SVG 既定の 150px が行を伸ばす。 */
+.tl-bar {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  display: block;
+}
+
+/* 全行に通る下敷きの糸 = 軸の範囲（hairline・recessive）。 */
+.tl-track {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+/* 軸のラベル付き目盛りの縦線。x は % の小数 px なので crispEdges でピクセルに揃える。 */
+.tl-gridline {
+  stroke: var(--line);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+/* 棒 = 最初の学習日〜最後の学習日の「時代」。活動月（.tl-month）の下地で、ヒートマップの
+   空マスと同じ段 — 回答の無かった月はこの薄さだけが残る。高さは学習日数。 */
+.tl-span {
+  fill: var(--moss-0);
+}
+
+/* 活動月。濃さはその月に学習した日の割合（段 1..4）、角丸は下地の輪郭で clip される。隣り合う
+   月の境は同じ小数 px に落ちるので、辺を px に揃えて継ぎ目の筋を出さない。 */
+.tl-month {
+  shape-rendering: crispEdges;
+}
+
+.tl-month.l1 {
+  fill: var(--moss-1);
+}
+.tl-month.l2 {
+  fill: var(--moss-2);
+}
+.tl-month.l3 {
+  fill: var(--moss-3);
+}
+.tl-month.l4 {
+  fill: var(--moss-4);
+}
+
+/* 当たり判定 = 時代の幅 × チップの行（上から 4px、高さ 28px。棒はその中央）。1 日の点でも
+   親指に乗る最小幅。吹き出しの anchor — 名前は行ごと（TimelineBar が --tl-anchor で配る）。 */
+.tl-hit {
+  position: absolute;
+  inset-block-start: 4px;
+  block-size: 28px;
+  min-inline-size: 1.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+  anchor-name: var(--tl-anchor);
+}
+
+.tl-hit:focus-visible {
+  outline: 3px solid var(--moss);
+  outline-offset: 1px;
+}
+
+/* ポインタが乗った / 吹き出しが開いている時代は輪郭で持ち上がる。 */
+.tl-lane:has(.tl-hit:hover) .tl-span {
+  stroke: var(--fg);
+  stroke-width: 2;
+}
+
+.tl-lane:has(.tl-tip:popover-open) .tl-span {
+  stroke: var(--fg);
+  stroke-width: 2;
+}
+
+/* 吹き出し: 棒の数値。時代の真上に anchor し、上に入らなければ下へ。UA の inset: 0 /
+   margin: auto は外す。anchor positioning の無いブラウザでは棒のすぐ下に出る。 */
+.tl-tip {
+  position-anchor: var(--tl-anchor);
+  position-area: block-start;
+  position-try-fallbacks: flip-block;
+  inset: auto;
+  margin: 0 0.5rem;
+  max-inline-size: min(22rem, 100dvw - 1.5rem);
+  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--fg);
+  font-size: 0.75rem;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 4px 16px color-mix(in oklab, var(--fg) 18%, transparent);
+}
+
+.tl-tip:popover-open {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.tl-tip strong {
+  font-weight: 600;
+}
+
+.tl-tip span {
+  color: var(--muted);
+}
+
+.tl-empty {
+  font-size: 0.8rem;
+  /* チップの行の高さに揃える。 */
+  padding-block-start: 4px;
+  line-height: 28px;
+}
+
+/* 正答率の列: チップの行の高さに、右揃えで。 */
+.tl-acc {
+  padding-block-start: 4px;
+  line-height: 28px;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+/* 凡例: 太さ ＝ 学習日数、濃さ ＝ 学習した日の割合。カードの幅いっぱいに置き、狭い画面では項目の
+   あいだで折り返す（項目の中では折り返さない）。 */
+.tl-legend {
+  grid-column: 1 / -1;
+  margin-block-start: 0.35rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0 0.75rem;
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+
+.tl-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.tl-legend i {
+  inline-size: 10px;
+  block-size: 10px;
+  border-radius: 2px;
+}
+
+.tl-legend .l1 {
+  background: var(--moss-1);
+}
+.tl-legend .l2 {
+  background: var(--moss-2);
+}
+.tl-legend .l3 {
+  background: var(--moss-3);
+}
+.tl-legend .l4 {
+  background: var(--moss-4);
+}
+
+/* -- タグのつながり（学習グラフ） -- */
+
+.tg-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 1rem;
+}
+
+/* 期間（今月 / 今年 / 全期間）はネイティブ radio のまま並べる。 */
+.tg-period {
+  display: flex;
+  gap: 0.9rem;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.tg-period label {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 32px;
+  cursor: pointer;
+}
+
+.tg-period input {
+  margin: 0;
+  accent-color: var(--moss);
+}
+
+.tg-period label:has(input:checked) {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.tg-chart {
+  inline-size: 100%;
+  block-size: auto;
+  display: block;
+  margin-block-start: 0.5rem;
+  overflow: visible;
+  user-select: none;
+}
+
+/* 線 = 同じクイズに付いた 2 つのタグ。太さがデータなので色は一様。タップで両端を選ぶ／外す。 */
+.tg-edge {
+  stroke: var(--moss);
+  opacity: 0.4;
+  stroke-linecap: round;
+}
+
+.tg-bridge {
+  cursor: pointer;
+}
+
+/* 選んだタグ: 状態は aria-pressed をそのまま読む。選んだ丸は濃い輪、両端を選んだ線は濃い色で、
+   何かを選んでいるあいだ残りの丸は一歩退く。 */
+.tg-node[aria-pressed="true"] .tg-stone {
+  stroke: var(--fg);
+  stroke-width: 3;
+}
+
+.tg-bridge[aria-pressed="true"] .tg-edge {
+  stroke: var(--fg);
+  opacity: 1;
+}
+
+.tg-chart:has([aria-pressed="true"]) .tg-node[aria-pressed="false"] .tg-stone {
+  opacity: 0.55;
+}
+
+/* 隠れる: 選んだタグがあるあいだ、その全部と線でつながる丸だけが残り、つながらない丸とその線は
+   data-hidden で消える（HTML の hidden 属性は SVG 要素に効かない）。visibility はタブ順と
+   当たり判定も一緒に外す。配置は全体で決めたままなので、隠れていた丸は元の場所に戻る。 */
+.tg-node,
+.tg-bridge {
+  transition:
+    opacity 0.2s,
+    visibility 0.2s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tg-node,
+  .tg-bridge {
+    transition: none;
+  }
+}
+
+.tg-node[data-hidden],
+.tg-bridge[data-hidden] {
+  visibility: hidden;
+  opacity: 0;
+}
+
+/* スポットライト: ホバー / キーボードフォーカスの丸の線は濃くなり、その丸と線でつながらない
+   丸と線は名前ごと薄れる。タッチにホバーは無い（タップが選ぶ）。 */
+.tg-node[data-far],
+.tg-bridge[data-far] {
+  opacity: 0.3;
+}
+
+.tg-bridge[data-near] .tg-edge {
+  opacity: 1;
+}
+
+/* 細い線でもタップできるよう、透明な太い当たり判定を重ねる。 */
+.tg-hit-line {
+  stroke: transparent;
+}
+
+.tg-bridge:hover .tg-edge,
+.tg-bridge:focus-visible .tg-edge {
+  opacity: 1;
+}
+
+.tg-bridge:focus-visible {
+  outline: 3px solid var(--moss);
+  outline-offset: 2px;
+}
+
+.tg-node {
+  cursor: pointer;
+}
+
+.tg-hit {
+  fill: transparent;
+}
+
+.tg-stone {
+  fill: var(--moss);
+}
+
+.tg-node:hover .tg-stone,
+.tg-node:focus-visible .tg-stone {
+  stroke: var(--fg);
+  stroke-width: 2;
+}
+
+.tg-node:focus-visible {
+  outline: 3px solid var(--moss);
+  outline-offset: 2px;
+}
+
+.tg-label {
+  fill: var(--fg);
+  font-size: 11px;
+}
+
+/* -- クイズ別の正答率 -- */
+
+/* 絞り込みバー: チップ（タップで外す）と解除。図からの導線の着地点。 */
+.dash-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0 0 8px;
+}
+
+.dash-filter-label {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.dash-filter-clear {
+  min-height: 28px;
+  padding: 0 0.75rem;
+  font-size: 0.8rem;
+  border-radius: 999px;
+}
+
+/* 行 = [題 | 正答率 | 正解 / 回答]。subgrid で数字の列を揃える。 */
+.dash-quizzes {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  column-gap: 12px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.dash-quizzes li {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.dash-quizzes li:first-child {
+  border-top: 0;
+}
+
+.dash-quizzes strong,
+.dash-quizzes .meta {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
