@@ -1,4 +1,5 @@
 import type { MiddlewareHandler } from "hono";
+import { EXPLANATION_FRAME_CSP, EXPLANATION_FRAME_PATH } from "../embed/explanation-frame";
 import { apiError } from "../http/errors";
 import type { Env } from "../types";
 
@@ -24,7 +25,8 @@ export const csrf: MiddlewareHandler<Env> = async (c, next) => {
 // Security headers on every response. CSP is strict in prod (no inline script —
 // the Vite build emits external JS, so React still mounts) but relaxed in dev so
 // Vite's HMR inline preamble + websocket work (the strict-CSP-breaks-reload trap
-// from the e2e skill). Images are 'self' only for MVP (ADR-0004).
+// from the e2e skill). Images are 'self' only for MVP (ADR-0004). The one exception is the
+// explanation frame, which has its own policy in dev and prod alike (ADR-0018).
 export const securityHeaders: MiddlewareHandler<Env> = async (c, next) => {
   await next();
   const https = c.env.ORIGIN.startsWith("https://");
@@ -54,10 +56,11 @@ export const securityHeaders: MiddlewareHandler<Env> = async (c, next) => {
         "object-src 'none'",
       ].join("; ");
 
-  c.header("Content-Security-Policy", csp);
+  const isExplanationFrame = c.req.path === EXPLANATION_FRAME_PATH;
+  c.header("Content-Security-Policy", isExplanationFrame ? EXPLANATION_FRAME_CSP : csp);
   c.header("X-Content-Type-Options", "nosniff");
   c.header("Referrer-Policy", "strict-origin-when-cross-origin");
-  c.header("X-Frame-Options", "DENY");
+  c.header("X-Frame-Options", isExplanationFrame ? "SAMEORIGIN" : "DENY");
   if (https) {
     c.header("Strict-Transport-Security", "max-age=15552000; includeSubDomains");
   }

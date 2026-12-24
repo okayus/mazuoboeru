@@ -3,6 +3,7 @@ import { api, type AnswerSubmission } from "../api";
 import { type ResultFeedback } from "../lib/challenge-result";
 import { buildQuestionMarkdown } from "../lib/question-markdown";
 import { shuffle } from "../lib/shuffle";
+import { ExplanationMarkdown } from "../ExplanationMarkdown";
 import { QuizMarkdown } from "../QuizMarkdown";
 
 export type Stat = { correct: number; total: number };
@@ -198,7 +199,7 @@ export function DrillQuestionCard(props: {
           {feedback.explanation ? (
             <div className="explanation">
               <strong>解説:</strong>
-              <QuizMarkdown>{feedback.explanation}</QuizMarkdown>
+              <ExplanationMarkdown>{feedback.explanation}</ExplanationMarkdown>
             </div>
           ) : null}
           <div className="copy-row">
