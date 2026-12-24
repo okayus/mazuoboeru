@@ -4,6 +4,7 @@ import {
   submittedAnswerTexts,
   summarizeChallenge,
 } from "../lib/challenge-result";
+import { ExplanationMarkdown } from "../ExplanationMarkdown";
 import { QuizMarkdown } from "../QuizMarkdown";
 
 // Challenge Result (挑戦結果): shown once every question of a quiz-scoped Drill has been answered
@@ -107,7 +108,7 @@ function ResultRow({
       {explanation ? (
         <details className="explanation">
           <summary>解説</summary>
-          <QuizMarkdown>{explanation}</QuizMarkdown>
+          <ExplanationMarkdown>{explanation}</ExplanationMarkdown>
         </details>
       ) : null}
     </div>

@@ -38,7 +38,8 @@ const questionInput = z.object({
   id: z.string().min(1).optional(),
   type: z.enum(["mcq_single", "mcq_multi", "short"]),
   prompt: z.string().trim().min(1).max(2000),
-  explanation: z.string().trim().max(4000).nullish(),
+  // Room for an HTML figure (ADR-0018); the prose itself stays far shorter.
+  explanation: z.string().trim().max(20000).nullish(),
   choices: z.array(choiceInput).max(20),
   answer: z
     .array(z.string().trim().min(1).max(MAX_ANSWER_LEN))

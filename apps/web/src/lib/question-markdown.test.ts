@@ -111,6 +111,19 @@ describe("buildQuestionMarkdown", () => {
     expect(md).not.toContain("- ");
   });
 
+  it("leaves an HTML figure out of the copied 解説", () => {
+    const md = buildQuestionMarkdown(
+      { questionId: "q-1", type: "short", prompt: "問い", choices: [] },
+      {
+        type: "short",
+        explanation: "前の文。\n\n```html run\n<p>図</p>\n```\n\n後の文。",
+        acceptedAnswers: ["x"],
+      },
+    );
+    expect(md).toContain("**解説:**\n前の文。\n\n後の文。\n");
+    expect(md).not.toContain("html");
+  });
+
   it("omits the 解説 section when the explanation is null or blank", () => {
     const base = {
       questionId: "q-omit",

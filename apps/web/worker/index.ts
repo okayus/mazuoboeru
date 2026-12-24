@@ -3,6 +3,7 @@ import { runScheduled } from "./cron";
 import { optionalAuth, requireAuth } from "./auth/middleware";
 import { authRouter } from "./auth/oauth";
 import { destroySession } from "./auth/session";
+import { EXPLANATION_FRAME_HTML, EXPLANATION_FRAME_PATH } from "./embed/explanation-frame";
 import { csrf, securityHeaders } from "./middleware/security";
 import { dashboardRouter } from "./routes/dashboard";
 import { drillRouter } from "./routes/drill";
@@ -54,6 +55,8 @@ const app = new Hono<Env>()
   .use("*", securityHeaders)
   .use("*", csrf)
   .get("/health", (c) => c.json({ status: "ok" }))
+  // Sandboxed page for the HTML inside explanations; its CSP is set in securityHeaders (ADR-0018).
+  .get(EXPLANATION_FRAME_PATH, (c) => c.html(EXPLANATION_FRAME_HTML))
   .route("/api", api)
   // OAuth login + callback. Mounted at /auth so the registered redirect URI is
   // <ORIGIN>/auth/callback/{google,github} (ADR-0001).

@@ -39,6 +39,7 @@ mazuoboeru は **マルチユーザーの公開サービス**。kokemusu（単�
 - **描画は `react-markdown`（決定済み・Phase 1 グリル）**。Markdown を AST 経由で React 要素へ描画し、HTML 文字列も `dangerouslySetInnerHTML` も使わない（`rehype-raw` を入れないので生 HTML は描画されない）。`rehype-sanitize`（strict schema）を多層防御に重ね、`on*` 属性 / `javascript:` href / `<script>` を除去。
 - **拡張は plugin / components で差し替え可能に**: 描画は単一の共有コンポーネント（例 `<QuizMarkdown>`）へ集約し、remark/rehype プラグイン列と要素マップを一点管理。Markdown **原文を保存し描画時にレンダリング**するため、将来 **mermaid（```mermaid フェンス → `code` 描画の差し替え）や数式（KaTeX）** を保存形式の移行なしで追加できる。ただし mermaid は SVG 出力＝新たな XSS 面（SVG サニタイズ＋ `securityLevel:'strict'` が要る）なので MVP では描画せず Phase 2。
 - **CSP**（インラインスクリプト禁止、`img-src 'self'` まで限定）で多層防御。MVP は画像（`![]()`）を描画せずリンク表示にし、外部リソース読み込み＝閲覧者の IP/UA 漏洩・トラッキング・混在コンテンツ面をゼロにする（画像許可は Phase 2 で再検討）。
+- **解説の中の HTML** は、` ```html run ` のブロックだけを、本体と切り離した iframe（`/embed/explanation`、`sandbox="allow-scripts"`、専用の CSP）で動かす（[ADR-0018](adr/0018-explanation-html-sandboxed-iframe.md)）。**`allow-same-origin` を足すと、作者のスクリプトが閲覧者のログイン状態で動く**ので、足さない。
 - 文字数・サイズ制限、入力検証（Zod）でペイロードを制限。
 
 ## 採点（サーバー権威・[ADR-0010](adr/0010-server-side-grading-rationale.md)）

@@ -13,6 +13,8 @@
 // Choices are listed in canonical `position` order, NOT the per-mount display shuffle (#61):
 // the shuffle is display-only and never persisted, so a reusable card uses the authored order.
 
+import { withoutHtml } from "./explanation-html";
+
 export type MarkdownCardItem = {
   questionId: string;
   type: "mcq_single" | "mcq_multi" | "short";
@@ -43,7 +45,7 @@ export function buildQuestionMarkdown(item: MarkdownCardItem, reveal: MarkdownCa
     lines.push("", `**正解:** ${answers.join(" / ")}`);
   }
 
-  const explanation = reveal.explanation?.trim();
+  const explanation = withoutHtml(reveal.explanation ?? "");
   if (explanation) lines.push("", "**解説:**", explanation);
 
   // Trailing reference so a pasted card can be traced back to the source question.
