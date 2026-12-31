@@ -1,9 +1,0 @@
-{
-  // Only `vite dev` runs this. The KOKEMUSU Service Binding finds its target by name, so
-  // the stub has to use the real diary's: deploying this file would overwrite that Worker.
-  // `account_id` is deliberately not an account, which makes such a deploy fail.
-  "name": "kokemusu",
-  "account_id": "local-stub-do-not-deploy",
-  "main": "./kokemusu-stub.ts",
-  "compatibility_date": "2025-03-21",
-}

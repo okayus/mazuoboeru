@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { format } from "node:util";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { MockInstance } from "vitest";
 import { DAILY_DIGEST_CRON, kokemusuWire, runScheduled } from "./cron";
 import type { KokemusuWire } from "./cron";
 import type { Bindings } from "./types";
@@ -11,6 +13,7 @@ const controller = (cron: string): ScheduledController =>
   }) as ScheduledController;
 
 const TOKEN = "header.payload.signature";
+const IN_EVERY_BODY = "回答";
 
 // Everything kokemusuWire asks for, but no DB unless a test adds one: reaching the
 // query without it throws, and "push failed" is logged. So a test that sees "skipped"
@@ -30,48 +33,62 @@ const wiredEnv = (overrides: Partial<Bindings> = {}): Bindings =>
     ...overrides,
   }) as Bindings;
 
-// A D1 whose reported day holds `answers` answers and nothing else. drizzle reads rows
-// with raw(), and of the digest's queries only the totals one has a sum().
-const dayWith = (answers: number): D1Database => {
+// A D1 that answers each statement with `rows(sql)`. drizzle reads rows with raw().
+const d1 = (rows: (sql: string) => unknown[][]): D1Database => {
   const statement = (sql: string) => ({
     bind: () => statement(sql),
-    raw: async () => (sql.includes("sum(") ? [[answers, answers, 1]] : []),
+    raw: async () => rows(sql),
   });
   return { prepare: statement } as unknown as D1Database;
 };
 
+// A D1 whose reported day holds `answers` answers and nothing else: of the digest's
+// queries only the totals one has a sum().
+const dayWith = (answers: number): D1Database =>
+  d1((sql) => (sql.includes("sum(") ? [[answers, answers, 1]] : []));
+
+// Which channel a line is on matters: Issues reports every console.error, but not a plain
+// console.log line. format() is what the console prints, contents of objects included.
+let log: MockInstance;
+let error: MockInstance;
+const text = (channel: MockInstance) =>
+  channel.mock.calls.map((args) => format(...args)).join("\n");
+
+beforeEach(() => {
+  log = vi.spyOn(console, "log").mockImplementation(() => {});
+  error = vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
 afterEach(() => {
+  const printed = text(log) + text(error);
   vi.restoreAllMocks();
+  expect(printed).not.toContain(TOKEN);
+  expect(printed).not.toContain(IN_EVERY_BODY);
 });
 
 describe("runScheduled", () => {
   it("a tick of any other cron never goes near kokemusu", async () => {
-    const log = vi.spyOn(console, "log").mockImplementation(() => {});
     await runScheduled(controller("15 * * * *"), wiredEnv({ DB: dayWith(3) }));
-    expect(log.mock.calls.flat().map(String).join(" ")).not.toContain("kokemusu");
+    expect(text(log)).not.toContain("kokemusu");
+    expect(error).not.toHaveBeenCalled();
   });
 
-  it("daily tick without KOKEMUSU env skips quietly before any I/O", async () => {
-    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  it("daily tick without KOKEMUSU env skips before any I/O and reports it", async () => {
     await expect(
       runScheduled(controller(DAILY_DIGEST_CRON), {} as Bindings),
     ).resolves.toBeUndefined();
-    expect(log.mock.calls.flat().map(String).join(" ")).toContain("[kokemusu] skipped");
+    expect(text(error)).toContain("[kokemusu] skipped");
   });
 
-  // Local dev: the URL and the Service Binding are configured, but nothing signs a token.
   it("daily tick missing only the OIDC binding also skips before any I/O", async () => {
-    const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const env = wiredEnv();
     delete env.KOKEMUSU_OIDC;
     await expect(runScheduled(controller(DAILY_DIGEST_CRON), env)).resolves.toBeUndefined();
-    const logged = log.mock.calls.flat().map(String).join(" ");
-    expect(logged).toContain("[kokemusu] skipped");
-    expect(logged).not.toContain("push failed");
+    expect(text(error)).toContain("[kokemusu] skipped");
+    expect(text(error)).not.toContain("push failed");
   });
 
   it("daily tick sends the day's digest with a token signed for it", async () => {
-    const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const env = wiredEnv({ DB: dayWith(3) });
     await runScheduled(controller(DAILY_DIGEST_CRON), env);
     expect(env.KOKEMUSU_OIDC?.getToken).toHaveBeenCalledTimes(1);
@@ -80,26 +97,25 @@ describe("runScheduled", () => {
       "https://diary.example/api/posts",
       expect.objectContaining({
         headers: expect.objectContaining({ authorization: `Bearer ${TOKEN}` }),
+        body: expect.stringContaining(IN_EVERY_BODY),
       }),
     );
-    const logged = log.mock.calls.flat().map(String).join(" ");
-    expect(logged).toContain("-> 201");
-    expect(logged).not.toContain(TOKEN);
+    expect(text(log)).toContain("-> 201");
+    expect(error).not.toHaveBeenCalled();
   });
 
   it("takes no token on a day with nothing to send", async () => {
-    const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const env = wiredEnv({ DB: dayWith(0) });
     await runScheduled(controller(DAILY_DIGEST_CRON), env);
-    expect(log.mock.calls.flat().map(String).join(" ")).toContain(
-      "[kokemusu] skipped: no activity on 2026-09-03",
-    );
+    expect(text(log)).toContain("[kokemusu] skipped: no activity on 2026-09-03");
+    expect(error).not.toHaveBeenCalled();
     expect(env.KOKEMUSU_OIDC?.getToken).not.toHaveBeenCalled();
     expect(env.KOKEMUSU?.fetch).not.toHaveBeenCalled();
   });
 
+  // Local dev ends here when KOKEMUSU_URL is set: the binding exists, but nothing signs a
+  // token.
   it("neither throws nor sends when no token can be signed", async () => {
-    const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const env = wiredEnv({
       DB: dayWith(3),
       KOKEMUSU_OIDC: {
@@ -110,9 +126,18 @@ describe("runScheduled", () => {
     });
     await expect(runScheduled(controller(DAILY_DIGEST_CRON), env)).resolves.toBeUndefined();
     expect(env.KOKEMUSU?.fetch).not.toHaveBeenCalled();
-    expect(log.mock.calls.flat().map(String).join(" ")).toContain(
-      "push failed: Internal error (reference: abc)",
-    );
+    expect(text(error)).toContain("push failed: Internal error (reference: abc)");
+  });
+
+  it("neither throws nor sends when the query fails, and logs what D1 said", async () => {
+    const env = wiredEnv({
+      DB: d1(() => {
+        throw new Error("D1_ERROR: no such table: answer: SQLITE_ERROR");
+      }),
+    });
+    await expect(runScheduled(controller(DAILY_DIGEST_CRON), env)).resolves.toBeUndefined();
+    expect(env.KOKEMUSU?.fetch).not.toHaveBeenCalled();
+    expect(text(error)).toContain("push failed: D1_ERROR: no such table: answer: SQLITE_ERROR");
   });
 });
 

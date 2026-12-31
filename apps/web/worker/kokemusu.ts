@@ -27,11 +27,12 @@ export async function postWithBearer(
       // a plain fetch. A 3xx is logged like any other non-2xx.
       redirect: "manual",
     });
-    const detail = res.ok ? "" : ` ${await responseSnippet(res)}`;
-    console.log(`[kokemusu] POST /api/posts -> ${res.status}${detail}`);
+    const line = `[kokemusu] POST /api/posts -> ${res.status}`;
+    if (res.ok) console.log(line);
+    else console.error(`${line} ${await responseSnippet(res)}`);
     return res.status;
   } catch (e) {
-    console.log("[kokemusu] push failed:", e instanceof Error ? e.message : String(e));
+    console.error("[kokemusu] push failed:", e instanceof Error ? e.message : String(e));
     return null;
   }
 }

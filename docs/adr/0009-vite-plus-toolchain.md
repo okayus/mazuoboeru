@@ -62,3 +62,11 @@
 - 依存: wrangler 3→4 / `@cloudflare/vite-plugin` 0.1→1.x / `@vitejs/plugin-react` 除去。`dev`/`build` を `vp dev`/`vp build` へ。
 - **ratelimit**: `unsafe.bindings`（v3 回避策）→ **正式 `ratelimits` 形**（wrangler 4.36+ が有効化・skill `cloudflare-workers-bot-scan-defense` 推奨）。`namespace_id 1001`・limit 30/period 60 を維持＝同一 limiter。ランタイム同一・fail-open で挙動リスクは低い。`compatibility_date` は据え置き（runtime semantics を本 PR で動かさない）。
 - **検証ゲート**: ローカル `vp build` ＋ **e2e 6/6**（`wrangler dev` v4 駆動）＋ `wrangler deploy --dry-run` → main merge 後 **Workers Builds を注視**（赤＝新デプロイされず本番は前版維持＝fix-forward）→ 本番 `/health`・バンドルハッシュ確認。
+
+## 追記（2026-12-31）— 段2 のうち、wrangler 4 と plugin 1.x を先に入れる
+
+Issues（`observability.issues`）に wrangler 4.134.0 以上が要るので、段2 のうち依存の更新だけを、`vp` への切り替えから切り離して行う。
+
+- wrangler は 4.177.0、`@cloudflare/vite-plugin` は 1.72.4 にする。ratelimit は `unsafe` から `ratelimits` に移す。
+- `vp dev`・`vp build` への切り替えと `@vitejs/plugin-react` の除去は、段2 の残りとする。dev と build は Vite 6 のままである。
+- plugin は npm の `latest`（2.x）ではなく `latest-1`（1.x）を使う。2.x は `wrangler.jsonc` を読まず、[`cloudflare.config.ts` と `cf` CLI への移行が前提](https://developers.cloudflare.com/workers/vite-plugin/v2-beta/)で、その build 出力は `wrangler deploy` で配備できない。移るなら Workers Builds の deploy command も変わるので、別に決める。

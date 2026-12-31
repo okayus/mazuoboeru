@@ -16,7 +16,7 @@ export async function runScheduled(event: ScheduledController, env: Bindings): P
 }
 
 // Everything the push needs from the env, or null when any piece is missing — the
-// fail-quiet gate of ADR-0017 §5. The Service Binding is one of the pieces (補記
+// gate of ADR-0017 §5. The Service Binding is one of the pieces (補記
 // 2026-09-30): kokemusu is a sibling Worker on the same workers.dev zone, which global
 // fetch() cannot reach (Cloudflare error 1042 — the flag meant to lift that never
 // delivered a single stone), so the request travels over env.KOKEMUSU instead. The
@@ -40,14 +40,15 @@ export function kokemusuWire(env: Bindings): KokemusuWire | null {
   };
 }
 
-// Push yesterday's Daily Digest to kokemusu (ADR-0017). Fail-quiet end to end: unset
-// env or binding (local dev, e2e, preview) skips before any I/O; a query, token or
-// network failure logs and returns. Nothing here may throw — kokemusu is an optional
-// destination, not a dependency of the cron.
+// Push yesterday's Daily Digest to kokemusu (ADR-0017). Nothing here may throw — kokemusu
+// is an optional destination, not a dependency of the cron — so every failure goes to
+// console.error, which Issues reports (wrangler.jsonc `observability.issues`). An unset
+// env or binding is one too: crons fire by themselves only in production, which sets all
+// three. A day without activity is not.
 async function pushDailyDigest(env: Bindings, nowMs: number): Promise<void> {
   const wire = kokemusuWire(env);
   if (!wire) {
-    console.log("[kokemusu] skipped: KOKEMUSU_URL / KOKEMUSU_OIDC / KOKEMUSU binding not set");
+    console.error("[kokemusu] skipped: KOKEMUSU_URL / KOKEMUSU_OIDC / KOKEMUSU binding not set");
     return;
   }
   try {
@@ -60,6 +61,13 @@ async function pushDailyDigest(env: Bindings, nowMs: number): Promise<void> {
     }
     await postWithBearer(wire.url, await wire.getToken(), post, wire.fetchImpl);
   } catch (e) {
-    console.log("[kokemusu] push failed:", e instanceof Error ? e.message : String(e));
+    console.error("[kokemusu] push failed:", describeFailure(e));
   }
+}
+
+// When a query fails, drizzle throws an Error whose message is only the SQL and its
+// parameters. What D1 said is in `cause`.
+function describeFailure(e: unknown): string {
+  if (!(e instanceof Error)) return String(e);
+  return e.cause instanceof Error ? `${e.cause.message} (${e.message})` : e.message;
 }

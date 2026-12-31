@@ -22,7 +22,7 @@
     // var, a committed one cannot be silently dropped by the next deploy (a deploy
     // replaces the whole `vars` set with what this file says). Local dev sees it too
     // unless .dev.vars blanks it, but sends nothing either way: nothing signs the
-    // KOKEMUSU_OIDC token (`unsafe` below) outside a deployed Worker.
+    // KOKEMUSU_OIDC token (`oidc_tokens` below) outside a deployed Worker.
     "KOKEMUSU_URL": "https://kokemusu.shiraoka.workers.dev",
   },
   "d1_databases": [
@@ -41,7 +41,7 @@
   // travels over a Service Binding, which takes zone routing out of the picture. The
   // HTTP contract is unchanged (POST /api/posts, Bearer — kokemusu docs/senders.md):
   // the binding only carries the request, so worker/cron.ts still needs KOKEMUSU_URL
-  // and KOKEMUSU_OIDC, and skips when any of the three is absent (local dev, e2e).
+  // and KOKEMUSU_OIDC, and skips when any of the three is absent.
   "services": [{ "binding": "KOKEMUSU", "service": "kokemusu" }],
   "triggers": {
     // The 15:15 UTC (= 00:15 JST) Daily Digest push to kokemusu (ADR-0017).
@@ -56,28 +56,24 @@
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1,
+    // Groups uncaught exceptions, 5xx responses and `console.error` lines in the
+    // dashboard. Turning it on there is not enough: a deploy without this key turns it off.
+    "issues": { "enabled": true },
   },
-  // wrangler 3.x has no top-level `ratelimits` or `oidc_tokens` key, so both bindings
-  // use the `unsafe` form.
-  "unsafe": {
-    "bindings": [
-      // Per-IP rate limit for the unauthenticated OAuth routes (begin + callback).
-      // `simple.period` must be 10 or 60. Consumed in worker/middleware/rate-limit.ts,
-      // which fails open if the binding is absent.
-      {
-        "name": "AUTH_RATE_LIMITER",
-        "type": "ratelimit",
-        "namespace_id": "1001",
-        "simple": { "limit": 30, "period": 60 },
-      },
-      // Signs this Worker's identity token for the Daily Digest push (worker/cron.ts,
-      // ADR-0017 補記 2026-12-31). `audience` must be kokemusu's origin exactly, with no
-      // trailing slash: anything else is a 401 there.
-      {
-        "name": "KOKEMUSU_OIDC",
-        "type": "oidc_token",
-        "audience": "https://kokemusu.shiraoka.workers.dev",
-      },
-    ],
-  },
+  // Per-IP rate limit for the unauthenticated OAuth routes (begin + callback).
+  // `simple.period` must be 10 or 60. Consumed in worker/middleware/rate-limit.ts,
+  // which fails open if the binding is absent.
+  "ratelimits": [
+    {
+      "name": "AUTH_RATE_LIMITER",
+      "namespace_id": "1001",
+      "simple": { "limit": 30, "period": 60 },
+    },
+  ],
+  // Signs this Worker's identity token for the Daily Digest push (worker/cron.ts,
+  // ADR-0017 補記 2026-12-31). `audience` must be kokemusu's origin exactly, with no
+  // trailing slash: anything else is a 401 there.
+  "oidc_tokens": [
+    { "binding": "KOKEMUSU_OIDC", "audience": "https://kokemusu.shiraoka.workers.dev" },
+  ],
 }

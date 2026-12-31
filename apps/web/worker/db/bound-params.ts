@@ -1,6 +1,6 @@
 // D1 rejects a statement that binds more than 100 parameters ("Maximum bound parameters
 // per query", https://developers.cloudflare.com/d1/platform/limits/). The limit is per
-// statement — a batch may bind more in total — and the local D1 of wrangler 3 enforces
+// statement — a batch may bind more in total — and the local D1 of wrangler 4 enforces
 // it too. Nothing catches the rejection, so the route answers a bare 500.
 //
 // Two statement shapes grow with the data and need splitting: a filter on an id list
