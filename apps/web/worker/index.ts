@@ -4,6 +4,7 @@ import { optionalAuth, requireAuth } from "./auth/middleware";
 import { authRouter } from "./auth/oauth";
 import { destroySession } from "./auth/session";
 import { EXPLANATION_FRAME_HTML, EXPLANATION_FRAME_PATH } from "./embed/explanation-frame";
+import { onError } from "./http/on-error";
 import { csrf, securityHeaders } from "./middleware/security";
 import { dashboardRouter } from "./routes/dashboard";
 import { drillRouter } from "./routes/drill";
@@ -66,6 +67,8 @@ const app = new Hono<Env>()
 // src/api.ts so response DTOs are inferred from these handlers (ADR-0011). Type only
 // — erased at build, so no server code reaches the client bundle.
 export type AppType = typeof app;
+
+app.onError(onError);
 
 // L3 of the 3-layer SPA routing dance: delegate unmatched routes to the Assets binding.
 app.notFound(async (c) => {

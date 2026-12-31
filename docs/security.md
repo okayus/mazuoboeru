@@ -69,6 +69,7 @@ mazuoboeru は **マルチユーザーの公開サービス**。kokemusu（単�
 
 - 公開: クイズ本体・作者表示名・クイズ単位の集計。
 - 非公開（本人のみ）: 挑戦履歴・成績・正答率・復習リスト/ドリルの記録・メール等の PII。
+- ログ（Workers Logs と Issues）に、SQL の引数、メールアドレス、token とその hash、クイズ以外の利用者の入力を書かない。drizzle の例外は message に SQL の引数を含むので、`console` に渡す前に `apps/web/worker/lib/loggable-error.ts` を通す。
 - データエクスポート/削除（アカウント削除時の扱い）を将来用意。
 
 ## MVP でやること / 後回し
