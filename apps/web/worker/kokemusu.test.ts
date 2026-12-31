@@ -7,7 +7,7 @@ const PAYLOAD = {
   kind: "both" as const,
   firstDay: "2026-09-03",
 };
-const TOKEN = "kokemusu_pat_secret-token";
+const TOKEN = "header.payload.signature";
 
 type FetchCall = { input: string; init: RequestInit };
 
@@ -41,6 +41,7 @@ describe("postWithBearer", () => {
       authorization: `Bearer ${TOKEN}`,
       "content-type": "application/json",
     });
+    expect(call.init.redirect).toBe("manual");
     expect(JSON.parse(String(call.init.body))).toEqual(PAYLOAD);
     // Logs the status — and never the token or the body.
     const logged = log.mock.calls.flat().map(String).join(" ");
