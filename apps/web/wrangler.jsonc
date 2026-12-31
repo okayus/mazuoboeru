@@ -20,9 +20,9 @@
     // Daily Digest push destination (ADR-0017): kokemusu's base URL. Not a secret —
     // it is the author's own public hostname — and unlike a dashboard-set plain-text
     // var, a committed one cannot be silently dropped by the next deploy (a deploy
-    // replaces the whole `vars` set with what this file says). The paired KOKEMUSU_PAT
-    // is a Worker Secret (name reference only — ADR-0003) and the push needs BOTH, so
-    // a shell without the PAT sends nothing; .dev.vars blanks this one for local dev.
+    // replaces the whole `vars` set with what this file says). Local dev sees it too
+    // unless .dev.vars blanks it, but sends nothing either way: nothing signs the
+    // KOKEMUSU_OIDC token (`unsafe` below) outside a deployed Worker.
     "KOKEMUSU_URL": "https://kokemusu.shiraoka.workers.dev",
   },
   "d1_databases": [
@@ -39,15 +39,16 @@
   // with a 404 whose body says "error code: 1042". `global_fetch_strictly_public` was
   // tried first (#105, 2026-09-21) and the push still never arrived, so the request now
   // travels over a Service Binding, which takes zone routing out of the picture. The
-  // HTTP contract is unchanged (POST /api/posts, Bearer PAT — kokemusu docs/senders.md):
+  // HTTP contract is unchanged (POST /api/posts, Bearer — kokemusu docs/senders.md):
   // the binding only carries the request, so worker/cron.ts still needs KOKEMUSU_URL
-  // and KOKEMUSU_PAT, and skips when any of the three is absent (local dev, e2e).
+  // and KOKEMUSU_OIDC, and skips when any of the three is absent (local dev, e2e).
   "services": [{ "binding": "KOKEMUSU", "service": "kokemusu" }],
   "triggers": {
-    // Hourly heartbeat + the 15:15 UTC (= 00:15 JST) Daily Digest push to kokemusu
-    // (ADR-0017). worker/cron.ts dispatches on the exact expression string
-    // (event.cron), so these must match its HOURLY_HEARTBEAT_CRON / DAILY_DIGEST_CRON.
-    "crons": ["15 * * * *", "15 15 * * *"],
+    // The 15:15 UTC (= 00:15 JST) Daily Digest push to kokemusu (ADR-0017).
+    // worker/cron.ts dispatches on the exact expression string (event.cron), so this
+    // must match its DAILY_DIGEST_CRON. Cron Triggers are capped per account, and the
+    // slot this app gave up goes to matatabetai's daily post (補記 2026-12-31).
+    "crons": ["15 15 * * *"],
   },
   // 100% observability so bot-scan / probe traffic is visible (skill:
   // cloudflare-workers-bot-scan-defense). Traffic is low now; lower the sampling
@@ -56,17 +57,26 @@
     "enabled": true,
     "head_sampling_rate": 1,
   },
-  // Per-IP rate limit for the unauthenticated OAuth routes (begin + callback).
-  // wrangler 3.x has no top-level `ratelimits` key, so this uses the `unsafe`
-  // ratelimit binding form. `simple.period` must be 10 or 60. Consumed in
-  // worker/middleware/rate-limit.ts, which fails open if the binding is absent.
+  // wrangler 3.x has no top-level `ratelimits` or `oidc_tokens` key, so both bindings
+  // use the `unsafe` form.
   "unsafe": {
     "bindings": [
+      // Per-IP rate limit for the unauthenticated OAuth routes (begin + callback).
+      // `simple.period` must be 10 or 60. Consumed in worker/middleware/rate-limit.ts,
+      // which fails open if the binding is absent.
       {
         "name": "AUTH_RATE_LIMITER",
         "type": "ratelimit",
         "namespace_id": "1001",
         "simple": { "limit": 30, "period": 60 },
+      },
+      // Signs this Worker's identity token for the Daily Digest push (worker/cron.ts,
+      // ADR-0017 補記 2026-12-31). `audience` must be kokemusu's origin exactly, with no
+      // trailing slash: anything else is a 401 there.
+      {
+        "name": "KOKEMUSU_OIDC",
+        "type": "oidc_token",
+        "audience": "https://kokemusu.shiraoka.workers.dev",
       },
     ],
   },

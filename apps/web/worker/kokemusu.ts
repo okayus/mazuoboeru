@@ -1,8 +1,8 @@
 import type { KokemusuPost } from "./domain/kokemusu-post";
 
 // Outbound boundary to kokemusu, the author's diary service (ADR-0017). Deliberately
-// throw-less: this runs inside the cron, and kokemusu being down must not take the
-// heartbeat or future sibling jobs with it. No retry either — the receiver has no
+// throw-less: this runs inside the cron, and kokemusu being down must not take future
+// sibling jobs with it. No retry either — the receiver has no
 // Idempotency-Key, so a retry can double-post; a missed day stays missed and the
 // next day's cron posts the next stone. Logs the HTTP status — and, on a non-2xx, the
 // first characters of the RESPONSE body: a platform error names itself there
@@ -23,6 +23,9 @@ export async function postWithBearer(
       // Bearer is CSRF-exempt on the receiver, so no Origin header is needed.
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify(payload),
+      // A followed redirect takes the token along, and out of kokemusu if `fetchImpl` is
+      // a plain fetch. A 3xx is logged like any other non-2xx.
+      redirect: "manual",
     });
     const detail = res.ok ? "" : ` ${await responseSnippet(res)}`;
     console.log(`[kokemusu] POST /api/posts -> ${res.status}${detail}`);

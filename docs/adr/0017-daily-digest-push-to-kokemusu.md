@@ -121,3 +121,29 @@ firewall は GitHub の IP レンジを通すので、コンテナ内から `cur
 - それでも届かなければ残る候補は PAT の不一致（401）だけ。kokemusu 側で PAT を再発行し、ホストで `curl … /api/auth/me` が 200 を返した値を `wrangler secret put KOKEMUSU_PAT` する（kokemusu 側の Worker にも `KOKEMUSU_PAT` という secret が誤って存在する＝put 先の取り違えの痕跡）。
 - kokemusu の `senders.md` に「同じアカウントの Worker からは Service Binding で」を書く（kokemusu 側の PR）。matatabetai の ADR-013 も同じ形にする。okayus-skills `cloudflare-workers-pat-bearer-auth` 0.3.0 の「フラグで直る」も改める。
 - 09-05 以降の活動日の石は再送しない（§4）。
+
+## 補記（2026-12-31）: PAT をやめ、Worker の身元（OIDC トークン）で送る。毎時の cron もやめる
+
+**決定。**
+
+- `Authorization: Bearer` に、PAT の代わりに、Cloudflare がこの Worker の身元に署名した OIDC トークンを入れる。binding は `KOKEMUSU_OIDC` で、`audience` は kokemusu の origin。wrangler 3 には専用のキー `oidc_tokens` が無いので、`unsafe` に書く。
+- トークンは 5 分で切れるので、投稿を組んだ後、送る直前に `getToken()` で取る。活動ゼロの日は取らない。
+- `KOKEMUSU_URL`・`KOKEMUSU`・`KOKEMUSU_OIDC` のどれかが欠けたら、黙ってスキップする（§5 と同じ）。トークンを取れなかったときは、送信の失敗と同じくログに書いて終わり、リトライしない。
+- 送る fetch は redirect を追わない（公式 docs の勧め）。追うとトークンも付いていき、Service Binding でない経路なら別のホストへ渡る。
+- §2 の「毎時ハートビートは維持」を改め、cron は日次の 1 本だけにする。
+
+**PAT をやめる理由。** PAT は期限の無い秘密で、漏れれば失効させるまで使え、入れ替えは人手になる。kokemusu は 2026-12-19 から、登録した Worker の OIDC トークンを PAT と同じ口で受ける（[kokemusu ADR-0012](https://raw.githubusercontent.com/okayus/kokemusu/main/docs/adr/0012-workers-prove-who-they-are.md)）。乗り換えれば、送り側が預かる秘密は無くなる。
+
+**PAT への fallback は持たない。** fallback を持つと `KOKEMUSU_PAT` も残り、秘密を無くす目的が果たせない。OIDC が壊れても PAT で届くので、壊れたことにも気づけない。
+
+**open beta に依存する。** Workers の OIDC トークンは 2026-12-16 に出た open beta で、仕様が変わるか提供が止まれば届かなくなる。そのときはこの変更を revert する。そのまま `git revert` すると `crons` に `15 * * * *` が戻るので、revert の commit で外す（空けた枠は matatabetai が使う）。`KOKEMUSU_PAT` を消した後なら、kokemusu で PAT を発行し直して `wrangler secret put` する。届かなかった日の石は欠けたままにする（§4）。
+
+**毎時の cron をやめる理由。** 毎時の cron は、ログを 1 行書くだけだった。無料枠の Cron Triggers にはアカウント全体の上限があり、各アプリの設定を合わせると上限に達している。これを消して、matatabetai の日次投稿に枠を空ける。`event.cron` での振り分けは、今後の cron を同じ形に載せるために残す（§Consequences）。
+
+**401 の直し方が変わる。** §Consequences の「PAT 再発行」に代えて、kokemusu の Workers Logs に出る `worker token refused: <理由>` を見て、kokemusu の登録（Issuer と Subject）か `audience` を直す。
+
+**残り（この順で行う）。**
+
+1. merge の前に、持ち主が kokemusu の設定画面に、この Worker の Issuer と Subject を登録する（値の調べ方は kokemusu の [`docs/senders.md`](https://raw.githubusercontent.com/okayus/kokemusu/main/docs/senders.md)「前提: Worker の身元」）。登録より先に配備されると、その日の投稿は 401 で欠ける。
+2. merge の後、最初の活動日の翌 00:15 JST に、送り側のログの `-> 201`、kokemusu の `sender.last_used_at` の前進、石の到着を確かめる。
+3. 2 を確かめてから、Worker Secret `KOKEMUSU_PAT` を消し、kokemusu 側の PAT を失効させる。2026-09-30 の補記にある、kokemusu 側の Worker に誤って入った secret `KOKEMUSU_PAT` も、残っていれば一緒に消す。

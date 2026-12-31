@@ -26,8 +26,7 @@ PAT_PEPPER=
 # public-launch per-user rate limit — see docs/project-status.md.
 ALLOWED_CREATORS=
 
-# Daily Digest push to kokemusu (ADR-0017). Blank/absent = the cron push is skipped
-# — the safe default for dev. NEVER point local dev at the real diary; to exercise
-# the push locally, use a throwaway local receiver (e.g. a 127.0.0.1 echo server).
+# Daily Digest push to kokemusu (ADR-0017). Blank = the cron push is skipped. Local
+# dev skips it even with a URL here: the token comes from the KOKEMUSU_OIDC binding
+# (wrangler.jsonc), and only a deployed Worker gets one signed.
 KOKEMUSU_URL=
-KOKEMUSU_PAT=

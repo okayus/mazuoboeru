@@ -6,12 +6,13 @@
 //      .dev.vars into dist, which would set ORIGIN to the dev port and 403 every e2e
 //      mutation (CSRF Origin check). We overwrite it with e2e/worker.e2e.vars.
 //
-//   2. Strip the `unsafe` ratelimit binding. wrangler dev cannot simulate an `unsafe`
+//   2. Strip the `unsafe` bindings. wrangler dev cannot simulate an `unsafe`
 //      ratelimit binding locally — it proxies to a REMOTE Cloudflare resource
 //      ("connected to remote resource"), whose auth/egress handshake hangs every
 //      request in a credential-less sandbox (and on a logged-out host). The limiter is
 //      fail-open and out of e2e scope (we don't test rate limiting), so removing it
 //      from the e2e worker is correct and keeps the whole run credential-free.
+//      KOKEMUSU_OIDC goes with it: only the daily cron uses it, and no cron fires here.
 //
 //   3. Pin dev.ip to 127.0.0.1. The built config carries `dev.ip: "localhost"`; routing
 //      via "localhost" stalls on IPv4/IPv6 resolution in the sandbox (the Worker never
@@ -29,4 +30,4 @@ const dev = (cfg.dev as Record<string, unknown> | undefined) ?? {};
 cfg.dev = { ...dev, ip: "127.0.0.1" };
 writeFileSync(CONFIG, JSON.stringify(cfg, null, 2));
 
-console.error("e2e: pinned worker.e2e.vars + dev.ip=127.0.0.1 + stripped unsafe binding");
+console.error("e2e: pinned worker.e2e.vars + dev.ip=127.0.0.1 + stripped unsafe bindings");
