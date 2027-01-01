@@ -27,6 +27,6 @@ PAT_PEPPER=
 ALLOWED_CREATORS=
 
 # Daily Digest push to kokemusu (ADR-0017). Blank = the cron push is skipped. Local
-# dev skips it even with a URL here: the token comes from the KOKEMUSU_OIDC binding
-# (wrangler.jsonc), and only a deployed Worker gets one signed.
+# dev sends nothing even with a URL here: the token comes from the KOKEMUSU_OIDC
+# binding (wrangler.jsonc), and only a deployed Worker gets one signed.
 KOKEMUSU_URL=

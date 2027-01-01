@@ -9,9 +9,9 @@ import type { Env } from "../types";
 // are deliberately NOT rate-limited here (skill: cloudflare-workers-bot-scan-defense;
 // docs/security.md).
 //
-// Keyed on CF-Connecting-IP. Fails OPEN: if the binding is absent (local dev, or
-// not yet provisioned) the request proceeds — a limiter hiccup must never lock a
-// real user out of logging in.
+// Keyed on CF-Connecting-IP. Fails OPEN: if the binding is absent (not yet
+// provisioned) the request proceeds — a limiter hiccup must never lock a real user
+// out of logging in. Local dev simulates the binding, so the limit applies there too.
 export const authRateLimit: MiddlewareHandler<Env> = async (c, next) => {
   const limiter = c.env.AUTH_RATE_LIMITER;
   if (limiter) {

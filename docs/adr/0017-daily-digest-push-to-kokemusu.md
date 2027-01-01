@@ -147,3 +147,18 @@ firewall は GitHub の IP レンジを通すので、コンテナ内から `cur
 1. merge の前に、持ち主が kokemusu の設定画面に、この Worker の Issuer と Subject を登録する（値の調べ方は kokemusu の [`docs/senders.md`](https://raw.githubusercontent.com/okayus/kokemusu/main/docs/senders.md)「前提: Worker の身元」）。登録より先に配備されると、その日の投稿は 401 で欠ける。
 2. merge の後、最初の活動日の翌 00:15 JST に、送り側のログの `-> 201`、kokemusu の `sender.last_used_at` の前進、石の到着を確かめる。
 3. 2 を確かめてから、Worker Secret `KOKEMUSU_PAT` を消し、kokemusu 側の PAT を失効させる。2026-09-30 の補記にある、kokemusu 側の Worker に誤って入った secret `KOKEMUSU_PAT` も、残っていれば一緒に消す。
+
+## 補記（2026-12-31、2 本目）: 送れなかったことを Issues に出す
+
+**決定。**
+
+- 投稿の失敗は `console.error` で書く。受け側の非 2xx、通信の失敗、トークンや query の失敗が当たる。Cloudflare の [Issues](https://developers.cloudflare.com/workers/observability/issues/)（`wrangler.jsonc` の `observability.issues`）が、捕まえていない例外や 5xx と同じ一覧に束ねる。
+- `KOKEMUSU_URL`・`KOKEMUSU`・`KOKEMUSU_OIDC` のどれかが欠けたときも `console.error` で書き、§5 と 1 本目の「黙ってスキップ」を改める。cron が自分から動くのは本番だけなので、欠けていれば設定の誤りである。
+- 活動ゼロの日は失敗ではないので、`console.log` のままにする。token と要求本文をログに書かない決まりも変えない。
+- `KOKEMUSU_OIDC` は `unsafe` から、wrangler 4 の `oidc_tokens` に移す。配備で送られる binding は変わらない。
+
+**理由。** 本番に載った 09-05 から 09-21 まで、投稿は一度も届いていなかった（2026-09-21 の補記）。失敗はログの 1 行にしか残らず、見に行かなければ分からなかった。
+
+**戻し方が変わる。** 1 本目の変更を revert するときは、先にこの変更を revert する。順を逆にすると `wrangler.jsonc` や `cron.ts` で衝突する。この変更を revert すると、wrangler は 3 系に戻り、Issues は次の配備で切れる。
+
+**Issues で分からないこと。** cron が動かなければ何も書かれず、Issues にも出ない。届いたかどうかは、これまでどおり毎朝の app-check で見る。Issues は open beta で、発生ごとの詳細は 7 日で消え、通知はダッシュボードで automation を作るまで来ない。

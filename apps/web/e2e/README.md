@@ -40,10 +40,10 @@ From a host session, run it in the container: `docker exec mazuoboeru-dev pnpm e
 
 `pnpm e2e` is self-contained either way: its `webServer` runs `e2e:server`, which
 **builds**, **migrates + seeds** a dedicated local D1 (`node e2e/seed.ts`), pins
-`worker.e2e.vars` + `dev.ip` and strips the `unsafe` bindings (`prepare-config.ts`),
-then serves the **built Worker** via `wrangler dev --ip 127.0.0.1`. No `.dev.vars` of your
-own is required — the seam needs no OAuth secrets. (Not wired into CI yet — the skill's
-stance for a small project; run it before merge.)
+`worker.e2e.vars` + `dev.ip` (`prepare-config.ts`), then serves the **built Worker** via
+`wrangler dev --ip 127.0.0.1`. No `.dev.vars` of your own is required — the seam needs no
+OAuth secrets. (Not wired into CI yet — the skill's stance for a small project; run it
+before merge.)
 
 ## Why we drive the build artifact (not `vite dev`)
 
@@ -92,8 +92,7 @@ this is why; keep everything on `127.0.0.1`.
 - `playwright.config.ts` (repo: `apps/web/`) — config + the "why not vite dev" rationale
 - `fixtures.ts` — shared users/tokens/draft (imported by seed + specs)
 - `seed.ts` — node24-native reset+seed; hardcodes `--local` (never touches prod D1)
-- `prepare-config.ts` — post-build: pin e2e vars + `dev.ip` + strip the `unsafe` bindings
-  (the ratelimit one would proxy to a remote resource and hang every request locally)
+- `prepare-config.ts` — post-build: pin e2e vars + `dev.ip`
 - `worker.e2e.vars` — ORIGIN/RP_ID for the e2e Worker (copied over `dist` `.dev.vars`)
 - `specs/*.spec.ts` — the four specs
 - `tsconfig.json` — `pnpm check:e2e`

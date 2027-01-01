@@ -20,19 +20,18 @@ export type Bindings = {
   // Daily Digest push to kokemusu (ADR-0017): the receiving diary's base URL and the
   // binding that signs this Worker's identity token for it. The URL is a committed
   // `vars` entry (not a secret — it is the author's own public hostname), blanked by
-  // .dev.vars locally; KOKEMUSU_OIDC is an `unsafe` binding (補記 2026-12-31), typed by
-  // hand because the installed workers-types has no `OidcTokenBinding`. The request
-  // itself travels over the KOKEMUSU Service Binding (wrangler.jsonc `services`,
-  // ADR-0017 補記 2026-09-30): kokemusu is a sibling Worker on the same workers.dev
-  // zone, which global fetch() cannot reach (Cloudflare error 1042). Any of the three
-  // absent (local dev, e2e, preview) => the push is skipped entirely.
+  // .dev.vars locally; KOKEMUSU_OIDC is an `oidc_tokens` binding (補記 2026-12-31), typed
+  // by hand because workers-types 4.x has no `OidcTokenBinding`. The request itself
+  // travels over the KOKEMUSU Service Binding (wrangler.jsonc `services`, ADR-0017 補記
+  // 2026-09-30): kokemusu is a sibling Worker on the same workers.dev zone, which global
+  // fetch() cannot reach (Cloudflare error 1042). Any of the three absent => the push is
+  // skipped entirely. Local dev has the OIDC binding, but its `getToken()` always throws.
   KOKEMUSU_URL?: string;
   KOKEMUSU_OIDC?: { getToken(): Promise<string> };
   KOKEMUSU?: Fetcher;
-  // Per-IP rate limiter for the unauthenticated OAuth routes. Provisioned as an
-  // `unsafe` ratelimit binding in wrangler.jsonc (wrangler 3.x has no top-level
-  // `ratelimits` key). `RateLimit` is a global @cloudflare/workers-types type.
-  // Optional: absent in local dev, so the middleware fails open.
+  // Per-IP rate limiter for the unauthenticated OAuth routes (wrangler.jsonc
+  // `ratelimits`). `RateLimit` is a global @cloudflare/workers-types type.
+  // Optional: the middleware fails open without it.
   AUTH_RATE_LIMITER?: RateLimit;
   // Add more bindings (KV, etc.) as needed. Every other worker file imports from here — don't re-declare the type.
 };
